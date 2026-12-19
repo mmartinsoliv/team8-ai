@@ -202,14 +202,63 @@ it('still offers the resume command for an ended session that is on screen', asy
   expect(within(row).getByRole('button', { name: 'copy resume' })).toBeInTheDocument();
 });
 
-it('takes another pick once the last one landed with the list still open', async () => {
-  const { rerender } = await show();
-  await act(async () => { fireEvent.click(screen.getByText('ended 1')); });
+it('takes another pick once the last one is answered, even if its frame never comes', async () => {
+  let answer: (o: SwitchOutcome) => void = () => {};
+  switchTo.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+  await show();
+  fireEvent.click(screen.getByText('ended 1'));
   fireEvent.click(screen.getByText('hatch work'));
   expect(switchTo).toHaveBeenCalledTimes(1);
 
-  rerender({ here: listing[0].id, live: LIVE.map((r) => ({ ...r, current: false })) });
-  expect(screen.queryByText('switching…')).toBeNull();
+  await act(async () => answer('ok'));
   await act(async () => { fireEvent.click(screen.getByText('hatch work')); });
   expect(switchTo).toHaveBeenLastCalledWith(listing[1].id);
+  expect(screen.getAllByText('switching…')).toHaveLength(1);
+});
+
+it('reads on screen, not switching, for a pick that landed with the list still open', async () => {
+  const { rerender } = await show();
+  await act(async () => { fireEvent.click(screen.getByText('ended 1')); });
+  expect(screen.getByText('switching…')).toBeInTheDocument();
+  rerender({ here: listing[0].id, live: LIVE.map((r) => ({ ...r, current: false })) });
+  expect(screen.queryByText('switching…')).toBeNull();
+  expect(screen.getByText('on screen')).toBeInTheDocument();
+});
+
+it('owns its rows through named groups, so they reach assistive tech as options', async () => {
+  await show();
+  const list = screen.getByRole('listbox', { name: 'sessions' });
+  const groups = within(list).getAllByRole('group');
+  expect(groups[0]).toHaveAccessibleName('LIVE · 3');
+  expect(groups[1]).toHaveAccessibleName('ENDED · 2');
+  // An option counts only when nothing but a group stands between it and its listbox.
+  for (const option of within(list).getAllByRole('option')) {
+    expect(option.parentElement).toHaveAttribute('role', 'group');
+    expect(option.parentElement?.parentElement).toBe(list);
+  }
+});
+
+it('names the cursor row from the list and from the search', async () => {
+  await show();
+  const list = screen.getByRole('listbox', { name: 'sessions' });
+  const search = screen.getByRole('searchbox');
+  const cursorRow = () => within(list).getByRole('option', { selected: true }).id;
+  expect(list).toHaveFocus();
+  expect(cursorRow()).not.toBe('');
+  expect(list).toHaveAttribute('aria-activedescendant', cursorRow());
+  const first = cursorRow();
+  fireEvent.keyDown(list, { key: 'ArrowDown' });
+  expect(cursorRow()).not.toBe(first);
+  expect(list).toHaveAttribute('aria-activedescendant', cursorRow());
+  expect(search).toHaveAttribute('aria-activedescendant', cursorRow());
+  fireEvent.change(search, { target: { value: 'zzz' } });
+  expect(list).not.toHaveAttribute('aria-activedescendant');
+});
+
+it('says in LIVE that no live row matches while the listing is still out', async () => {
+  fetchMock.mockResolvedValueOnce(new Response('{}', { status: 500 }));
+  await show();
+  expect(screen.queryByText('no live session matches')).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ended' } });
+  expect(within(screen.getByTestId('sessions-live')).getByText('no live session matches')).toBeInTheDocument();
 });

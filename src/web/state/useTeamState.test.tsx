@@ -586,6 +586,7 @@ describe('switching sessions', () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useTeamState());
     expect(streamed().get('session')).toBe('session-a');
+    act(() => MockEventSource.last().emit('snapshot', frame('session-a')));
     await act(async () => { await result.current.switchTo('session-b'); });
     act(() => MockEventSource.last().emitError());
     act(() => { vi.advanceTimersByTime(500); });
@@ -638,6 +639,98 @@ describe('switching sessions', () => {
     act(() => MockEventSource.last().emit('state', frame('session-b')));
     expect(result.current.page).toBe('sessions');
     expect(window.location.pathname).toBe('/sessions');
+  });
+
+  /** Holds the next POST open; the returned function answers it 200. */
+  const holdAck = () => {
+    let answer: (r: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
+    return () => act(async () => { answer(new Response('{}', { status: 200 })); });
+  };
+  const pop = (path: string) => act(async () => {
+    window.history.replaceState(null, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  const posted = () => fetchMock.mock.calls.map(([path]) => String(path).split('/').at(-1));
+
+  it('stays on the list opened before the ack of a pick, and closes onto what was picked', async () => {
+    const { result } = renderHook(() => useTeamState());
+    act(() => MockEventSource.last().emit('snapshot', frame('session-a')));
+    const ack = holdAck();
+    act(() => { void result.current.switchTo('session-b'); });
+    act(() => result.current.openSessions());
+    await ack();
+    act(() => MockEventSource.last().emit('state', frame('session-b')));
+    expect(result.current.page).toBe('sessions');
+    expect(window.location.pathname).toBe('/sessions');
+
+    act(() => result.current.closeSessions());
+    expect(window.location.pathname).toBe('/s/session-b');
+  });
+
+  it('stays on the list when Forward reopens it before the ack of Back', async () => {
+    const { result } = renderHook(() => useTeamState());
+    act(() => MockEventSource.last().emit('snapshot', frame('session-b')));
+    await act(async () => { await result.current.switchTo('session-b'); });
+    const ack = holdAck();
+    await pop('/s/session-a');
+    await pop('/sessions');
+    await ack();
+    act(() => MockEventSource.last().emit('state', frame('session-a')));
+    expect(result.current.page).toBe('sessions');
+    expect(window.location.pathname).toBe('/sessions');
+  });
+
+  it('follows Forward pressed before the ack of Back', async () => {
+    const { result } = renderHook(() => useTeamState());
+    act(() => MockEventSource.last().emit('snapshot', frame('session-a')));
+    await act(async () => { await result.current.switchTo('session-b'); });
+    fetchMock.mockClear();
+    const ack = holdAck();
+    await pop('/s/session-a');
+    await pop('/s/session-b');
+    expect(posted()).toEqual(['session-a']);
+    await ack();
+    expect(posted()).toEqual(['session-a', 'session-b']);
+    expect(window.location.pathname).toBe('/s/session-b');
+  });
+
+  it('follows Back pressed before the ack of a pick, without pushing the pick', async () => {
+    const { result } = renderHook(() => useTeamState());
+    act(() => MockEventSource.last().emit('snapshot', frame('session-a')));
+    const before = window.history.length;
+    const ack = holdAck();
+    act(() => { void result.current.switchTo('session-b'); });
+    await pop('/s/session-a');
+    await ack();
+    expect(posted()).toEqual(['session-b', 'session-a']);
+    expect(window.location.pathname).toBe('/s/session-a');
+    expect(window.history.length).toBe(before);
+  });
+
+  it('reopens a stream that came back on the old session while the switch was pending', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useTeamState());
+    act(() => MockEventSource.last().emit('snapshot', frame('session-a')));
+    const ack = holdAck();
+    act(() => { void result.current.switchTo('session-b'); });
+    act(() => MockEventSource.last().emitError());
+    act(() => { vi.advanceTimersByTime(500); });
+    const stale = MockEventSource.last();
+    expect(streamed().get('session')).toBe('session-a');
+    act(() => stale.emit('snapshot', frame('session-a')));
+
+    await ack();
+    expect(stale.closed).toBe(true);
+    expect(MockEventSource.instances).toHaveLength(3);
+    expect(streamed().get('session')).toBe('session-b');
+  });
+
+  it('keeps a stream that stayed up through the switch', async () => {
+    const { result } = renderHook(() => useTeamState());
+    act(() => MockEventSource.last().emit('snapshot', frame('session-a')));
+    await act(async () => { await result.current.switchTo('session-b'); });
+    expect(MockEventSource.instances).toHaveLength(1);
   });
 
   it('starts on the sessions page from its URL, and closing it goes back to the session', () => {

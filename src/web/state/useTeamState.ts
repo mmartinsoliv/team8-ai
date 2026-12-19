@@ -281,6 +281,15 @@ export function useTeamState(url = '/stream'): TeamStateStore {
   // `switchTo` push, and a URL rewritten in between would replace the history
   // entry Back has to return to.
   const inFlight = useRef(0);
+  // Bumped whenever the operator goes somewhere by other means than a switch. An
+  // ack that finds it moved on must neither push a URL nor close the list.
+  const trips = useRef(0);
+  // The session Back or Forward asked for while a switch was still pending.
+  const wanted = useRef<string | null>(null);
+  // The stream that has delivered a frame and not dropped since, and how to
+  // replace it. One opened during a switch may have asked for the old session.
+  const heard = useRef<EventSource | null>(null);
+  const reopen = useRef<() => void>(() => {});
   const [urlTick, setUrlTick] = useState(0);
   const [state, setState] = useState<TeamState | null>(null);
   const [connected, setConnected] = useState(false);
@@ -354,6 +363,7 @@ export function useTeamState(url = '/stream'): TeamStateStore {
 
       const onState = (ev: Event) => {
         attempt = 0;
+        heard.current = es;
         setConnected(true);
         const next = JSON.parse((ev as MessageEvent<string>).data) as TeamState;
         // Functional form on purpose: reading `state` here would put it in the effect's
@@ -368,6 +378,7 @@ export function useTeamState(url = '/stream'): TeamStateStore {
       es.addEventListener('state', onState);
       es.addEventListener('error', () => {
         setConnected(false);
+        if (heard.current === es) heard.current = null;
         es.close();
         if (stopped) return;
         const delay = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** attempt);
@@ -376,9 +387,15 @@ export function useTeamState(url = '/stream'): TeamStateStore {
       });
     };
 
+    reopen.current = () => {
+      clearTimeout(retry);
+      source?.close();
+      connect();
+    };
     connect();
     return () => {
       stopped = true;
+      reopen.current = () => {};
       clearTimeout(retry);
       source?.close();
     };
@@ -395,23 +412,38 @@ export function useTeamState(url = '/stream'): TeamStateStore {
   }, [view, agent, team, run, lead, page, urlTick]);
 
   const move = useCallback(async (id: string, push: boolean): Promise<SwitchOutcome> => {
+    const trip = trips.current;
+    const stream = heard.current;
     inFlight.current += 1;
+    let outcome: SwitchOutcome;
     try {
       const res = await postJson(`/api/select-session/${encodeURIComponent(id)}`, { tab });
-      if (!res.ok) return res.status === 404 ? 'gone' : 'failed';
-      route.current = id;
-      setArriving(id);
-      if (push) pushPath(`/s/${encodeURIComponent(id)}${window.location.search}`);
-      return 'ok';
+      outcome = res.ok ? 'ok' : res.status === 404 ? 'gone' : 'failed';
     } catch {
-      return 'failed';
-    } finally {
-      inFlight.current -= 1;
-      setUrlTick((n) => n + 1);
+      outcome = 'failed';
     }
+    inFlight.current -= 1;
+    if (outcome === 'ok') {
+      route.current = id;
+      if (stream === null || heard.current !== stream) reopen.current();
+      if (trips.current === trip) {
+        setArriving(id);
+        if (push) pushPath(`/s/${encodeURIComponent(id)}${window.location.search}`);
+      }
+    }
+    const next = wanted.current;
+    if (next !== null && inFlight.current === 0) {
+      wanted.current = null;
+      if (next !== (route.current ?? leadNow.current)) void move(next, false);
+    }
+    setUrlTick((n) => n + 1);
+    return outcome;
   }, [tab]);
 
-  const switchTo = useCallback((id: string) => move(id, true), [move]);
+  const switchTo = useCallback((id: string) => {
+    wanted.current = null;
+    return move(id, true);
+  }, [move]);
 
   // The ack comes before the frame, so the sessions page stays up until the
   // console behind it shows what was picked. Going back to the list meanwhile
@@ -424,6 +456,8 @@ export function useTeamState(url = '/stream'): TeamStateStore {
   }, [arriving, state]);
 
   const openSessions = useCallback(() => {
+    trips.current += 1;
+    wanted.current = null;
     pushPath(SESSIONS_PATH);
     setArriving(null);
     setPage('sessions');
@@ -437,6 +471,8 @@ export function useTeamState(url = '/stream'): TeamStateStore {
 
   useEffect(() => {
     const onPop = () => {
+      trips.current += 1;
+      wanted.current = null;
       if (window.location.pathname === SESSIONS_PATH) {
         setArriving(null);
         setPage('sessions');
@@ -445,6 +481,11 @@ export function useTeamState(url = '/stream'): TeamStateStore {
       setPage('console');
       const shown = route.current ?? leadNow.current;
       const id = readSessionRoute(window.location.pathname);
+      // What is on screen is about to change, so the pending `move` decides.
+      if (inFlight.current > 0) {
+        wanted.current = id;
+        return;
+      }
       // `move` ends by rewriting the URL from `route`, which on a refusal still
       // names the session on screen.
       if (id && id !== shown) void move(id, false);

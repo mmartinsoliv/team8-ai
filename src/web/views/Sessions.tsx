@@ -43,6 +43,8 @@ type Past = { kind: 'pending' } | { kind: 'failed' } | { kind: 'ready'; rows: Pa
 type Mark = { id: string; text: 'switching…' | 'gone' | 'switch failed' };
 const REFUSED: Record<Exclude<SwitchOutcome, 'ok'>, Mark['text']> = { gone: 'gone', failed: 'switch failed' };
 
+const optionId = (id: string): string => `session-option-${id}`;
+
 export interface SessionsProps {
   /** `state.sessions ?? []`: every live session, from the frame. */
   live: SessionRow[];
@@ -110,20 +112,30 @@ export function Sessions({ live, here, now, appearance, build, onLeave }: Sessio
   const shown = here === null ? null : ((live.find((r) => r.id === here) ?? live.find((r) => r.current))?.id ?? here);
   // A pick that lands normally closes the page; one that lands with the list
   // still open (Back, meanwhile) is simply the session on screen.
-  const switchingTo = mark?.text === 'switching…' && mark.id !== shown ? mark.id : null;
+  const landed = mark?.text === 'switching…' && mark.id === shown;
+  const cursorRow = ids[at] === undefined ? undefined : optionId(ids[at]);
 
+  // Only the unanswered POST holds off another pick: the mark stays until a
+  // frame shows the session, and a frame that never came would lock the list.
+  const posting = useRef(false);
   const open = useCallback(
     (id: string) => {
-      if (switchingTo !== null) return;
+      if (posting.current) return;
+      posting.current = true;
       setCursor(id);
       setMark({ id, text: 'switching…' });
       // On `ok` the page goes away once the frame shows the session.
       void switchTo(id).then((outcome) => {
+        posting.current = false;
         if (outcome !== 'ok') setMark({ id, text: REFUSED[outcome] });
       });
     },
-    [switchingTo, switchTo],
+    [switchTo],
   );
+
+  // The logo that led here is gone with its focus, and a screen reader follows
+  // the cursor only from the element that names it.
+  useEffect(() => list.current?.focus({ preventScroll: true }), []);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -164,12 +176,13 @@ export function Sessions({ live, here, now, appearance, build, onLeave }: Sessio
 
   function row(r: SessionRow | PastSession, dot: string, dotColor: string, state: ReactNode, action: ReactNode) {
     const isHere = r.id === shown;
-    const note = mark !== null && mark.id === r.id && (mark.text !== 'switching…' || switchingTo !== null) ? mark.text : null;
+    const note = mark?.id === r.id && !landed ? mark.text : null;
     const onScreen = isHere && <span style={{ color: 'var(--color-accent-400)' }}>on screen</span>;
     const selected = ids[at] === r.id;
     return (
       <div
         key={r.id}
+        id={optionId(r.id)}
         className="thread-row"
         role="option"
         aria-selected={selected}
@@ -216,6 +229,8 @@ export function Sessions({ live, here, now, appearance, build, onLeave }: Sessio
           ref={search}
           type="search"
           aria-label="search sessions"
+          aria-controls="sessions-list"
+          aria-activedescendant={cursorRow}
           placeholder="search title, folder, branch"
           value={query}
           onChange={(e) => narrow(() => setQuery(e.target.value))}
@@ -236,11 +251,24 @@ export function Sessions({ live, here, now, appearance, build, onLeave }: Sessio
         <ConfigMenu appearance={appearance} open={configOpen} onOpenChange={setConfigOpen} />
       </div>
 
-      <div ref={list} className="tscroll" role="listbox" aria-label="sessions" style={{ flex: 1, minHeight: 0, padding: '16px 4px 24px' }}>
+      <div
+        ref={list}
+        id="sessions-list"
+        className="tscroll"
+        role="listbox"
+        aria-label="sessions"
+        aria-activedescendant={cursorRow}
+        tabIndex={0}
+        // The cursor row is the focus mark, as in the picker.
+        style={{ flex: 1, minHeight: 0, padding: '16px 4px 24px', outline: 'none' }}
+      >
         {nothing && <p style={{ ...QUIET, padding: '0 10px' }}>{`nothing matches "${query.trim()}"`}</p>}
 
         <Section id="sessions-live" name="LIVE" count={liveRows.length}>
           {live.length === 0 && <p style={{ ...QUIET, margin: 0, padding: '4px 10px' }}>nothing live on this machine</p>}
+          {live.length > 0 && liveRows.length === 0 && (
+            <p style={{ ...QUIET, margin: 0, padding: '4px 10px' }}>no live session matches</p>
+          )}
           {liveRows.map((r) =>
             row(
               r,
@@ -277,10 +305,11 @@ export function Sessions({ live, here, now, appearance, build, onLeave }: Sessio
   );
 }
 
+/** A `group`, not a bare section: a listbox owns its options only directly or through one. */
 function Section({ id, name, count, children }: { id: string; name: string; count?: number; children: ReactNode }) {
   return (
-    <section data-testid={id} style={{ marginBottom: 22 }}>
-      <h2 style={{ margin: '0 0 6px', padding: '0 10px', fontSize: 9.5, fontWeight: 500, letterSpacing: '.12em', color: 'var(--color-neutral-600)' }}>
+    <section data-testid={id} role="group" aria-labelledby={`${id}-name`} style={{ marginBottom: 22 }}>
+      <h2 id={`${id}-name`} style={{ margin: '0 0 6px', padding: '0 10px', fontSize: 9.5, fontWeight: 500, letterSpacing: '.12em', color: 'var(--color-neutral-600)' }}>
         {count === undefined ? name : `${name} · ${count}`}
       </h2>
       {children}
