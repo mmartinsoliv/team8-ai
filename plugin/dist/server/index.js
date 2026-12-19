@@ -61,54 +61,54 @@ var require_polyfills = __commonJS({
     }
     var chdir;
     module.exports = patch;
-    function patch(fs12) {
+    function patch(fs15) {
       if (constants.hasOwnProperty("O_SYMLINK") && process.version.match(/^v0\.6\.[0-2]|^v0\.5\./)) {
-        patchLchmod(fs12);
+        patchLchmod(fs15);
       }
-      if (!fs12.lutimes) {
-        patchLutimes(fs12);
+      if (!fs15.lutimes) {
+        patchLutimes(fs15);
       }
-      fs12.chown = chownFix(fs12.chown);
-      fs12.fchown = chownFix(fs12.fchown);
-      fs12.lchown = chownFix(fs12.lchown);
-      fs12.chmod = chmodFix(fs12.chmod);
-      fs12.fchmod = chmodFix(fs12.fchmod);
-      fs12.lchmod = chmodFix(fs12.lchmod);
-      fs12.chownSync = chownFixSync(fs12.chownSync);
-      fs12.fchownSync = chownFixSync(fs12.fchownSync);
-      fs12.lchownSync = chownFixSync(fs12.lchownSync);
-      fs12.chmodSync = chmodFixSync(fs12.chmodSync);
-      fs12.fchmodSync = chmodFixSync(fs12.fchmodSync);
-      fs12.lchmodSync = chmodFixSync(fs12.lchmodSync);
-      fs12.stat = statFix(fs12.stat);
-      fs12.fstat = statFix(fs12.fstat);
-      fs12.lstat = statFix(fs12.lstat);
-      fs12.statSync = statFixSync(fs12.statSync);
-      fs12.fstatSync = statFixSync(fs12.fstatSync);
-      fs12.lstatSync = statFixSync(fs12.lstatSync);
-      if (fs12.chmod && !fs12.lchmod) {
-        fs12.lchmod = function(path14, mode, cb) {
+      fs15.chown = chownFix(fs15.chown);
+      fs15.fchown = chownFix(fs15.fchown);
+      fs15.lchown = chownFix(fs15.lchown);
+      fs15.chmod = chmodFix(fs15.chmod);
+      fs15.fchmod = chmodFix(fs15.fchmod);
+      fs15.lchmod = chmodFix(fs15.lchmod);
+      fs15.chownSync = chownFixSync(fs15.chownSync);
+      fs15.fchownSync = chownFixSync(fs15.fchownSync);
+      fs15.lchownSync = chownFixSync(fs15.lchownSync);
+      fs15.chmodSync = chmodFixSync(fs15.chmodSync);
+      fs15.fchmodSync = chmodFixSync(fs15.fchmodSync);
+      fs15.lchmodSync = chmodFixSync(fs15.lchmodSync);
+      fs15.stat = statFix(fs15.stat);
+      fs15.fstat = statFix(fs15.fstat);
+      fs15.lstat = statFix(fs15.lstat);
+      fs15.statSync = statFixSync(fs15.statSync);
+      fs15.fstatSync = statFixSync(fs15.fstatSync);
+      fs15.lstatSync = statFixSync(fs15.lstatSync);
+      if (fs15.chmod && !fs15.lchmod) {
+        fs15.lchmod = function(path17, mode, cb) {
           if (cb) process.nextTick(cb);
         };
-        fs12.lchmodSync = function() {
+        fs15.lchmodSync = function() {
         };
       }
-      if (fs12.chown && !fs12.lchown) {
-        fs12.lchown = function(path14, uid, gid, cb) {
+      if (fs15.chown && !fs15.lchown) {
+        fs15.lchown = function(path17, uid, gid, cb) {
           if (cb) process.nextTick(cb);
         };
-        fs12.lchownSync = function() {
+        fs15.lchownSync = function() {
         };
       }
       if (platform === "win32") {
-        fs12.rename = typeof fs12.rename !== "function" ? fs12.rename : (function(fs$rename) {
+        fs15.rename = typeof fs15.rename !== "function" ? fs15.rename : (function(fs$rename) {
           function rename(from, to, cb) {
             var start = Date.now();
             var backoff = 0;
             fs$rename(from, to, function CB(er) {
               if (er && (er.code === "EACCES" || er.code === "EPERM" || er.code === "EBUSY") && Date.now() - start < 6e4) {
                 setTimeout(function() {
-                  fs12.stat(to, function(stater, st) {
+                  fs15.stat(to, function(stater, st) {
                     if (stater && stater.code === "ENOENT")
                       fs$rename(from, to, CB);
                     else
@@ -124,9 +124,9 @@ var require_polyfills = __commonJS({
           }
           if (Object.setPrototypeOf) Object.setPrototypeOf(rename, fs$rename);
           return rename;
-        })(fs12.rename);
+        })(fs15.rename);
       }
-      fs12.read = typeof fs12.read !== "function" ? fs12.read : (function(fs$read) {
+      fs15.read = typeof fs15.read !== "function" ? fs15.read : (function(fs$read) {
         function read(fd, buffer, offset, length, position, callback_) {
           var callback;
           if (callback_ && typeof callback_ === "function") {
@@ -134,22 +134,22 @@ var require_polyfills = __commonJS({
             callback = function(er, _, __) {
               if (er && er.code === "EAGAIN" && eagCounter < 10) {
                 eagCounter++;
-                return fs$read.call(fs12, fd, buffer, offset, length, position, callback);
+                return fs$read.call(fs15, fd, buffer, offset, length, position, callback);
               }
               callback_.apply(this, arguments);
             };
           }
-          return fs$read.call(fs12, fd, buffer, offset, length, position, callback);
+          return fs$read.call(fs15, fd, buffer, offset, length, position, callback);
         }
         if (Object.setPrototypeOf) Object.setPrototypeOf(read, fs$read);
         return read;
-      })(fs12.read);
-      fs12.readSync = typeof fs12.readSync !== "function" ? fs12.readSync : /* @__PURE__ */ (function(fs$readSync) {
+      })(fs15.read);
+      fs15.readSync = typeof fs15.readSync !== "function" ? fs15.readSync : /* @__PURE__ */ (function(fs$readSync) {
         return function(fd, buffer, offset, length, position) {
           var eagCounter = 0;
           while (true) {
             try {
-              return fs$readSync.call(fs12, fd, buffer, offset, length, position);
+              return fs$readSync.call(fs15, fd, buffer, offset, length, position);
             } catch (er) {
               if (er.code === "EAGAIN" && eagCounter < 10) {
                 eagCounter++;
@@ -159,11 +159,11 @@ var require_polyfills = __commonJS({
             }
           }
         };
-      })(fs12.readSync);
-      function patchLchmod(fs13) {
-        fs13.lchmod = function(path14, mode, callback) {
-          fs13.open(
-            path14,
+      })(fs15.readSync);
+      function patchLchmod(fs16) {
+        fs16.lchmod = function(path17, mode, callback) {
+          fs16.open(
+            path17,
             constants.O_WRONLY | constants.O_SYMLINK,
             mode,
             function(err, fd) {
@@ -171,80 +171,80 @@ var require_polyfills = __commonJS({
                 if (callback) callback(err);
                 return;
               }
-              fs13.fchmod(fd, mode, function(err2) {
-                fs13.close(fd, function(err22) {
+              fs16.fchmod(fd, mode, function(err2) {
+                fs16.close(fd, function(err22) {
                   if (callback) callback(err2 || err22);
                 });
               });
             }
           );
         };
-        fs13.lchmodSync = function(path14, mode) {
-          var fd = fs13.openSync(path14, constants.O_WRONLY | constants.O_SYMLINK, mode);
+        fs16.lchmodSync = function(path17, mode) {
+          var fd = fs16.openSync(path17, constants.O_WRONLY | constants.O_SYMLINK, mode);
           var threw = true;
           var ret;
           try {
-            ret = fs13.fchmodSync(fd, mode);
+            ret = fs16.fchmodSync(fd, mode);
             threw = false;
           } finally {
             if (threw) {
               try {
-                fs13.closeSync(fd);
+                fs16.closeSync(fd);
               } catch (er) {
               }
             } else {
-              fs13.closeSync(fd);
+              fs16.closeSync(fd);
             }
           }
           return ret;
         };
       }
-      function patchLutimes(fs13) {
-        if (constants.hasOwnProperty("O_SYMLINK") && fs13.futimes) {
-          fs13.lutimes = function(path14, at, mt, cb) {
-            fs13.open(path14, constants.O_SYMLINK, function(er, fd) {
+      function patchLutimes(fs16) {
+        if (constants.hasOwnProperty("O_SYMLINK") && fs16.futimes) {
+          fs16.lutimes = function(path17, at, mt, cb) {
+            fs16.open(path17, constants.O_SYMLINK, function(er, fd) {
               if (er) {
                 if (cb) cb(er);
                 return;
               }
-              fs13.futimes(fd, at, mt, function(er2) {
-                fs13.close(fd, function(er22) {
+              fs16.futimes(fd, at, mt, function(er2) {
+                fs16.close(fd, function(er22) {
                   if (cb) cb(er2 || er22);
                 });
               });
             });
           };
-          fs13.lutimesSync = function(path14, at, mt) {
-            var fd = fs13.openSync(path14, constants.O_SYMLINK);
+          fs16.lutimesSync = function(path17, at, mt) {
+            var fd = fs16.openSync(path17, constants.O_SYMLINK);
             var ret;
             var threw = true;
             try {
-              ret = fs13.futimesSync(fd, at, mt);
+              ret = fs16.futimesSync(fd, at, mt);
               threw = false;
             } finally {
               if (threw) {
                 try {
-                  fs13.closeSync(fd);
+                  fs16.closeSync(fd);
                 } catch (er) {
                 }
               } else {
-                fs13.closeSync(fd);
+                fs16.closeSync(fd);
               }
             }
             return ret;
           };
-        } else if (fs13.futimes) {
-          fs13.lutimes = function(_a, _b, _c, cb) {
+        } else if (fs16.futimes) {
+          fs16.lutimes = function(_a, _b, _c, cb) {
             if (cb) process.nextTick(cb);
           };
-          fs13.lutimesSync = function() {
+          fs16.lutimesSync = function() {
           };
         }
       }
       function chmodFix(orig) {
         if (!orig) return orig;
         return function(target, mode, cb) {
-          return orig.call(fs12, target, mode, function(er) {
+          return orig.call(fs15, target, mode, function(er) {
             if (chownErOk(er)) er = null;
             if (cb) cb.apply(this, arguments);
           });
@@ -254,7 +254,7 @@ var require_polyfills = __commonJS({
         if (!orig) return orig;
         return function(target, mode) {
           try {
-            return orig.call(fs12, target, mode);
+            return orig.call(fs15, target, mode);
           } catch (er) {
             if (!chownErOk(er)) throw er;
           }
@@ -263,7 +263,7 @@ var require_polyfills = __commonJS({
       function chownFix(orig) {
         if (!orig) return orig;
         return function(target, uid, gid, cb) {
-          return orig.call(fs12, target, uid, gid, function(er) {
+          return orig.call(fs15, target, uid, gid, function(er) {
             if (chownErOk(er)) er = null;
             if (cb) cb.apply(this, arguments);
           });
@@ -273,7 +273,7 @@ var require_polyfills = __commonJS({
         if (!orig) return orig;
         return function(target, uid, gid) {
           try {
-            return orig.call(fs12, target, uid, gid);
+            return orig.call(fs15, target, uid, gid);
           } catch (er) {
             if (!chownErOk(er)) throw er;
           }
@@ -293,13 +293,13 @@ var require_polyfills = __commonJS({
             }
             if (cb) cb.apply(this, arguments);
           }
-          return options ? orig.call(fs12, target, options, callback) : orig.call(fs12, target, callback);
+          return options ? orig.call(fs15, target, options, callback) : orig.call(fs15, target, callback);
         };
       }
       function statFixSync(orig) {
         if (!orig) return orig;
         return function(target, options) {
-          var stats = options ? orig.call(fs12, target, options) : orig.call(fs12, target);
+          var stats = options ? orig.call(fs15, target, options) : orig.call(fs15, target);
           if (stats) {
             if (stats.uid < 0) stats.uid += 4294967296;
             if (stats.gid < 0) stats.gid += 4294967296;
@@ -328,16 +328,16 @@ var require_legacy_streams = __commonJS({
   "node_modules/graceful-fs/legacy-streams.js"(exports, module) {
     var Stream = __require("stream").Stream;
     module.exports = legacy;
-    function legacy(fs12) {
+    function legacy(fs15) {
       return {
         ReadStream,
         WriteStream
       };
-      function ReadStream(path14, options) {
-        if (!(this instanceof ReadStream)) return new ReadStream(path14, options);
+      function ReadStream(path17, options) {
+        if (!(this instanceof ReadStream)) return new ReadStream(path17, options);
         Stream.call(this);
         var self = this;
-        this.path = path14;
+        this.path = path17;
         this.fd = null;
         this.readable = true;
         this.paused = false;
@@ -371,7 +371,7 @@ var require_legacy_streams = __commonJS({
           });
           return;
         }
-        fs12.open(this.path, this.flags, this.mode, function(err, fd) {
+        fs15.open(this.path, this.flags, this.mode, function(err, fd) {
           if (err) {
             self.emit("error", err);
             self.readable = false;
@@ -382,10 +382,10 @@ var require_legacy_streams = __commonJS({
           self._read();
         });
       }
-      function WriteStream(path14, options) {
-        if (!(this instanceof WriteStream)) return new WriteStream(path14, options);
+      function WriteStream(path17, options) {
+        if (!(this instanceof WriteStream)) return new WriteStream(path17, options);
         Stream.call(this);
-        this.path = path14;
+        this.path = path17;
         this.fd = null;
         this.writable = true;
         this.flags = "w";
@@ -410,7 +410,7 @@ var require_legacy_streams = __commonJS({
         this.busy = false;
         this._queue = [];
         if (this.fd === null) {
-          this._open = fs12.open;
+          this._open = fs15.open;
           this._queue.push([this._open, this.path, this.flags, this.mode, void 0]);
           this.flush();
         }
@@ -445,7 +445,7 @@ var require_clone = __commonJS({
 // node_modules/graceful-fs/graceful-fs.js
 var require_graceful_fs = __commonJS({
   "node_modules/graceful-fs/graceful-fs.js"(exports, module) {
-    var fs12 = __require("fs");
+    var fs15 = __require("fs");
     var polyfills = require_polyfills();
     var legacy = require_legacy_streams();
     var clone = require_clone();
@@ -477,12 +477,12 @@ var require_graceful_fs = __commonJS({
         m = "GFS4: " + m.split(/\n/).join("\nGFS4: ");
         console.error(m);
       };
-    if (!fs12[gracefulQueue]) {
+    if (!fs15[gracefulQueue]) {
       queue = global[gracefulQueue] || [];
-      publishQueue(fs12, queue);
-      fs12.close = (function(fs$close) {
+      publishQueue(fs15, queue);
+      fs15.close = (function(fs$close) {
         function close(fd, cb) {
-          return fs$close.call(fs12, fd, function(err) {
+          return fs$close.call(fs15, fd, function(err) {
             if (!err) {
               resetQueue();
             }
@@ -494,48 +494,48 @@ var require_graceful_fs = __commonJS({
           value: fs$close
         });
         return close;
-      })(fs12.close);
-      fs12.closeSync = (function(fs$closeSync) {
+      })(fs15.close);
+      fs15.closeSync = (function(fs$closeSync) {
         function closeSync(fd) {
-          fs$closeSync.apply(fs12, arguments);
+          fs$closeSync.apply(fs15, arguments);
           resetQueue();
         }
         Object.defineProperty(closeSync, previousSymbol, {
           value: fs$closeSync
         });
         return closeSync;
-      })(fs12.closeSync);
+      })(fs15.closeSync);
       if (/\bgfs4\b/i.test(process.env.NODE_DEBUG || "")) {
         process.on("exit", function() {
-          debug2(fs12[gracefulQueue]);
-          __require("assert").equal(fs12[gracefulQueue].length, 0);
+          debug2(fs15[gracefulQueue]);
+          __require("assert").equal(fs15[gracefulQueue].length, 0);
         });
       }
     }
     var queue;
     if (!global[gracefulQueue]) {
-      publishQueue(global, fs12[gracefulQueue]);
+      publishQueue(global, fs15[gracefulQueue]);
     }
-    module.exports = patch(clone(fs12));
-    if (process.env.TEST_GRACEFUL_FS_GLOBAL_PATCH && !fs12.__patched) {
-      module.exports = patch(fs12);
-      fs12.__patched = true;
+    module.exports = patch(clone(fs15));
+    if (process.env.TEST_GRACEFUL_FS_GLOBAL_PATCH && !fs15.__patched) {
+      module.exports = patch(fs15);
+      fs15.__patched = true;
     }
-    function patch(fs13) {
-      polyfills(fs13);
-      fs13.gracefulify = patch;
-      fs13.createReadStream = createReadStream;
-      fs13.createWriteStream = createWriteStream;
-      var fs$readFile = fs13.readFile;
-      fs13.readFile = readFile;
-      function readFile(path14, options, cb) {
+    function patch(fs16) {
+      polyfills(fs16);
+      fs16.gracefulify = patch;
+      fs16.createReadStream = createReadStream;
+      fs16.createWriteStream = createWriteStream;
+      var fs$readFile = fs16.readFile;
+      fs16.readFile = readFile;
+      function readFile(path17, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$readFile(path14, options, cb);
-        function go$readFile(path15, options2, cb2, startTime) {
-          return fs$readFile(path15, options2, function(err) {
+        return go$readFile(path17, options, cb);
+        function go$readFile(path18, options2, cb2, startTime) {
+          return fs$readFile(path18, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$readFile, [path15, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$readFile, [path18, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -543,16 +543,16 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$writeFile = fs13.writeFile;
-      fs13.writeFile = writeFile;
-      function writeFile(path14, data, options, cb) {
+      var fs$writeFile = fs16.writeFile;
+      fs16.writeFile = writeFile;
+      function writeFile(path17, data, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$writeFile(path14, data, options, cb);
-        function go$writeFile(path15, data2, options2, cb2, startTime) {
-          return fs$writeFile(path15, data2, options2, function(err) {
+        return go$writeFile(path17, data, options, cb);
+        function go$writeFile(path18, data2, options2, cb2, startTime) {
+          return fs$writeFile(path18, data2, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$writeFile, [path15, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$writeFile, [path18, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -560,17 +560,17 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$appendFile = fs13.appendFile;
+      var fs$appendFile = fs16.appendFile;
       if (fs$appendFile)
-        fs13.appendFile = appendFile;
-      function appendFile(path14, data, options, cb) {
+        fs16.appendFile = appendFile;
+      function appendFile(path17, data, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$appendFile(path14, data, options, cb);
-        function go$appendFile(path15, data2, options2, cb2, startTime) {
-          return fs$appendFile(path15, data2, options2, function(err) {
+        return go$appendFile(path17, data, options, cb);
+        function go$appendFile(path18, data2, options2, cb2, startTime) {
+          return fs$appendFile(path18, data2, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$appendFile, [path15, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$appendFile, [path18, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -578,9 +578,9 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$copyFile = fs13.copyFile;
+      var fs$copyFile = fs16.copyFile;
       if (fs$copyFile)
-        fs13.copyFile = copyFile;
+        fs16.copyFile = copyFile;
       function copyFile(src, dest, flags, cb) {
         if (typeof flags === "function") {
           cb = flags;
@@ -598,34 +598,34 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$readdir = fs13.readdir;
-      fs13.readdir = readdir;
+      var fs$readdir = fs16.readdir;
+      fs16.readdir = readdir;
       var noReaddirOptionVersions = /^v[0-5]\./;
-      function readdir(path14, options, cb) {
+      function readdir(path17, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path15, options2, cb2, startTime) {
-          return fs$readdir(path15, fs$readdirCallback(
-            path15,
+        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path18, options2, cb2, startTime) {
+          return fs$readdir(path18, fs$readdirCallback(
+            path18,
             options2,
             cb2,
             startTime
           ));
-        } : function go$readdir2(path15, options2, cb2, startTime) {
-          return fs$readdir(path15, options2, fs$readdirCallback(
-            path15,
+        } : function go$readdir2(path18, options2, cb2, startTime) {
+          return fs$readdir(path18, options2, fs$readdirCallback(
+            path18,
             options2,
             cb2,
             startTime
           ));
         };
-        return go$readdir(path14, options, cb);
-        function fs$readdirCallback(path15, options2, cb2, startTime) {
+        return go$readdir(path17, options, cb);
+        function fs$readdirCallback(path18, options2, cb2, startTime) {
           return function(err, files) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
               enqueue([
                 go$readdir,
-                [path15, options2, cb2],
+                [path18, options2, cb2],
                 err,
                 startTime || Date.now(),
                 Date.now()
@@ -640,21 +640,21 @@ var require_graceful_fs = __commonJS({
         }
       }
       if (process.version.substr(0, 4) === "v0.8") {
-        var legStreams = legacy(fs13);
+        var legStreams = legacy(fs16);
         ReadStream = legStreams.ReadStream;
         WriteStream = legStreams.WriteStream;
       }
-      var fs$ReadStream = fs13.ReadStream;
+      var fs$ReadStream = fs16.ReadStream;
       if (fs$ReadStream) {
         ReadStream.prototype = Object.create(fs$ReadStream.prototype);
         ReadStream.prototype.open = ReadStream$open;
       }
-      var fs$WriteStream = fs13.WriteStream;
+      var fs$WriteStream = fs16.WriteStream;
       if (fs$WriteStream) {
         WriteStream.prototype = Object.create(fs$WriteStream.prototype);
         WriteStream.prototype.open = WriteStream$open;
       }
-      Object.defineProperty(fs13, "ReadStream", {
+      Object.defineProperty(fs16, "ReadStream", {
         get: function() {
           return ReadStream;
         },
@@ -664,7 +664,7 @@ var require_graceful_fs = __commonJS({
         enumerable: true,
         configurable: true
       });
-      Object.defineProperty(fs13, "WriteStream", {
+      Object.defineProperty(fs16, "WriteStream", {
         get: function() {
           return WriteStream;
         },
@@ -675,7 +675,7 @@ var require_graceful_fs = __commonJS({
         configurable: true
       });
       var FileReadStream = ReadStream;
-      Object.defineProperty(fs13, "FileReadStream", {
+      Object.defineProperty(fs16, "FileReadStream", {
         get: function() {
           return FileReadStream;
         },
@@ -686,7 +686,7 @@ var require_graceful_fs = __commonJS({
         configurable: true
       });
       var FileWriteStream = WriteStream;
-      Object.defineProperty(fs13, "FileWriteStream", {
+      Object.defineProperty(fs16, "FileWriteStream", {
         get: function() {
           return FileWriteStream;
         },
@@ -696,7 +696,7 @@ var require_graceful_fs = __commonJS({
         enumerable: true,
         configurable: true
       });
-      function ReadStream(path14, options) {
+      function ReadStream(path17, options) {
         if (this instanceof ReadStream)
           return fs$ReadStream.apply(this, arguments), this;
         else
@@ -716,7 +716,7 @@ var require_graceful_fs = __commonJS({
           }
         });
       }
-      function WriteStream(path14, options) {
+      function WriteStream(path17, options) {
         if (this instanceof WriteStream)
           return fs$WriteStream.apply(this, arguments), this;
         else
@@ -734,22 +734,22 @@ var require_graceful_fs = __commonJS({
           }
         });
       }
-      function createReadStream(path14, options) {
-        return new fs13.ReadStream(path14, options);
+      function createReadStream(path17, options) {
+        return new fs16.ReadStream(path17, options);
       }
-      function createWriteStream(path14, options) {
-        return new fs13.WriteStream(path14, options);
+      function createWriteStream(path17, options) {
+        return new fs16.WriteStream(path17, options);
       }
-      var fs$open = fs13.open;
-      fs13.open = open;
-      function open(path14, flags, mode, cb) {
+      var fs$open = fs16.open;
+      fs16.open = open;
+      function open(path17, flags, mode, cb) {
         if (typeof mode === "function")
           cb = mode, mode = null;
-        return go$open(path14, flags, mode, cb);
-        function go$open(path15, flags2, mode2, cb2, startTime) {
-          return fs$open(path15, flags2, mode2, function(err, fd) {
+        return go$open(path17, flags, mode, cb);
+        function go$open(path18, flags2, mode2, cb2, startTime) {
+          return fs$open(path18, flags2, mode2, function(err, fd) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$open, [path15, flags2, mode2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$open, [path18, flags2, mode2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -757,20 +757,20 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      return fs13;
+      return fs16;
     }
     function enqueue(elem) {
       debug2("ENQUEUE", elem[0].name, elem[1]);
-      fs12[gracefulQueue].push(elem);
+      fs15[gracefulQueue].push(elem);
       retry();
     }
     var retryTimer;
     function resetQueue() {
       var now = Date.now();
-      for (var i = 0; i < fs12[gracefulQueue].length; ++i) {
-        if (fs12[gracefulQueue][i].length > 2) {
-          fs12[gracefulQueue][i][3] = now;
-          fs12[gracefulQueue][i][4] = now;
+      for (var i = 0; i < fs15[gracefulQueue].length; ++i) {
+        if (fs15[gracefulQueue][i].length > 2) {
+          fs15[gracefulQueue][i][3] = now;
+          fs15[gracefulQueue][i][4] = now;
         }
       }
       retry();
@@ -778,9 +778,9 @@ var require_graceful_fs = __commonJS({
     function retry() {
       clearTimeout(retryTimer);
       retryTimer = void 0;
-      if (fs12[gracefulQueue].length === 0)
+      if (fs15[gracefulQueue].length === 0)
         return;
-      var elem = fs12[gracefulQueue].shift();
+      var elem = fs15[gracefulQueue].shift();
       var fn = elem[0];
       var args = elem[1];
       var err = elem[2];
@@ -802,7 +802,7 @@ var require_graceful_fs = __commonJS({
           debug2("RETRY", fn.name, args);
           fn.apply(null, args.concat([startTime]));
         } else {
-          fs12[gracefulQueue].push(elem);
+          fs15[gracefulQueue].push(elem);
         }
       }
       if (retryTimer === void 0) {
@@ -1237,10 +1237,10 @@ var require_mtime_precision = __commonJS({
   "node_modules/proper-lockfile/lib/mtime-precision.js"(exports, module) {
     "use strict";
     var cacheSymbol = /* @__PURE__ */ Symbol();
-    function probe(file, fs12, callback) {
-      const cachedPrecision = fs12[cacheSymbol];
+    function probe(file, fs15, callback) {
+      const cachedPrecision = fs15[cacheSymbol];
       if (cachedPrecision) {
-        return fs12.stat(file, (err, stat) => {
+        return fs15.stat(file, (err, stat) => {
           if (err) {
             return callback(err);
           }
@@ -1248,16 +1248,16 @@ var require_mtime_precision = __commonJS({
         });
       }
       const mtime = new Date(Math.ceil(Date.now() / 1e3) * 1e3 + 5);
-      fs12.utimes(file, mtime, mtime, (err) => {
+      fs15.utimes(file, mtime, mtime, (err) => {
         if (err) {
           return callback(err);
         }
-        fs12.stat(file, (err2, stat) => {
+        fs15.stat(file, (err2, stat) => {
           if (err2) {
             return callback(err2);
           }
           const precision = stat.mtime.getTime() % 1e3 === 0 ? "s" : "ms";
-          Object.defineProperty(fs12, cacheSymbol, { value: precision });
+          Object.defineProperty(fs15, cacheSymbol, { value: precision });
           callback(null, stat.mtime, precision);
         });
       });
@@ -1278,8 +1278,8 @@ var require_mtime_precision = __commonJS({
 var require_lockfile = __commonJS({
   "node_modules/proper-lockfile/lib/lockfile.js"(exports, module) {
     "use strict";
-    var path14 = __require("path");
-    var fs12 = require_graceful_fs();
+    var path17 = __require("path");
+    var fs15 = require_graceful_fs();
     var retry = require_retry2();
     var onExit = require_signal_exit();
     var mtimePrecision = require_mtime_precision();
@@ -1289,7 +1289,7 @@ var require_lockfile = __commonJS({
     }
     function resolveCanonicalPath(file, options, callback) {
       if (!options.realpath) {
-        return callback(null, path14.resolve(file));
+        return callback(null, path17.resolve(file));
       }
       options.fs.realpath(file, callback);
     }
@@ -1410,7 +1410,7 @@ var require_lockfile = __commonJS({
         update: null,
         realpath: true,
         retries: 0,
-        fs: fs12,
+        fs: fs15,
         onCompromised: (err) => {
           throw err;
         },
@@ -1454,7 +1454,7 @@ var require_lockfile = __commonJS({
     }
     function unlock(file, options, callback) {
       options = {
-        fs: fs12,
+        fs: fs15,
         realpath: true,
         ...options
       };
@@ -1476,7 +1476,7 @@ var require_lockfile = __commonJS({
       options = {
         stale: 1e4,
         realpath: true,
-        fs: fs12,
+        fs: fs15,
         ...options
       };
       options.stale = Math.max(options.stale || 0, 2e3);
@@ -1515,16 +1515,16 @@ var require_lockfile = __commonJS({
 var require_adapter = __commonJS({
   "node_modules/proper-lockfile/lib/adapter.js"(exports, module) {
     "use strict";
-    var fs12 = require_graceful_fs();
-    function createSyncFs(fs13) {
+    var fs15 = require_graceful_fs();
+    function createSyncFs(fs16) {
       const methods = ["mkdir", "realpath", "stat", "rmdir", "utimes"];
-      const newFs = { ...fs13 };
+      const newFs = { ...fs16 };
       methods.forEach((method) => {
         newFs[method] = (...args) => {
           const callback = args.pop();
           let ret;
           try {
-            ret = fs13[`${method}Sync`](...args);
+            ret = fs16[`${method}Sync`](...args);
           } catch (err) {
             return callback(err);
           }
@@ -1562,7 +1562,7 @@ var require_adapter = __commonJS({
     }
     function toSyncOptions(options) {
       options = { ...options };
-      options.fs = createSyncFs(options.fs || fs12);
+      options.fs = createSyncFs(options.fs || fs15);
       if (typeof options.retries === "number" && options.retries > 0 || options.retries && typeof options.retries.retries === "number" && options.retries.retries > 0) {
         throw Object.assign(new Error("Cannot use retries with the sync api"), { code: "ESYNC" });
       }
@@ -1614,10 +1614,8 @@ var require_proper_lockfile = __commonJS({
 
 // src/server/index.ts
 import os2 from "node:os";
-import path13 from "node:path";
-import { execFile as execFile5 } from "node:child_process";
-import { promises as fs11 } from "node:fs";
-import { promisify as promisify4 } from "node:util";
+import path16 from "node:path";
+import { promises as fs14 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/server/store.ts
@@ -6878,106 +6876,75 @@ async function runMeasure(opts, out) {
   return 0;
 }
 
-// src/server/index.ts
-var execFileAsync2 = promisify4(execFile5);
-var DEFAULT_PORT = 4823;
-var IDLE_GRACE_MS = 10 * 60 * 1e3;
-var FOLLOW_INTERVAL_MS = 3e3;
-var SECONDARY_IDLE_MS = 3e4;
-var IDLE_EXIT_TICKS = 10;
-function parseArgs(argv) {
-  let command = "run";
-  let port = DEFAULT_PORT;
-  let readOnly = false;
-  let confirm = false;
-  let claudeHome = process.env.CLAUDE_CONFIG_DIR || path13.join(os2.homedir(), ".claude");
-  let team;
-  let session;
-  let cwd = process.cwd();
-  let json2 = false;
-  let since;
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === "setup" || arg === "uninstall" || arg === "measure") command = arg;
-    else if (arg === "--read-only") readOnly = true;
-    else if (arg === "--yes") confirm = true;
-    else if (arg === "--cwd") cwd = argv[++i];
-    else if (arg.startsWith("--cwd=")) cwd = arg.slice("--cwd=".length);
-    else if (arg === "--port") port = Number(argv[++i]);
-    else if (arg.startsWith("--port=")) port = Number(arg.slice("--port=".length));
-    else if (arg === "--claude-home") claudeHome = argv[++i];
-    else if (arg.startsWith("--claude-home=")) claudeHome = arg.slice("--claude-home=".length);
-    else if (arg === "--team") team = argv[++i];
-    else if (arg.startsWith("--team=")) team = arg.slice("--team=".length);
-    else if (arg === "--session") session = argv[++i];
-    else if (arg.startsWith("--session=")) session = arg.slice("--session=".length);
-    else if (arg === "--json") json2 = true;
-    else if (arg === "--since") since = argv[++i];
-    else if (arg.startsWith("--since=")) since = arg.slice("--since=".length);
-    else if (command === "measure" && !arg.startsWith("-")) session = arg;
-  }
-  return {
-    command,
-    port,
-    readOnly,
-    confirm,
-    claudeHome,
-    settingsPath: path13.join(claudeHome, "settings.json"),
-    dbPath: path13.join(claudeHome, "team8-ai", "events.db"),
-    team,
-    session,
-    cwd,
-    json: json2,
-    since
-  };
+// src/server/harness/claude/discovery.ts
+import { execFile as execFile5 } from "node:child_process";
+import { promises as fs13 } from "node:fs";
+import path15 from "node:path";
+import { promisify as promisify4 } from "node:util";
+
+// src/shared/session-mode.ts
+var RANKED = ["solo", "subagents", "workflow", "teammates"];
+function observedModeOf(e) {
+  if (e.members >= 2 || e.teammates > 0) return "teammates";
+  if (e.workflow) return "workflow";
+  return e.subagents > 0 ? "subagents" : "solo";
 }
-function toDiscovered(config) {
-  const leadCwd = config.members.find((m) => m.agentId === config.leadAgentId)?.cwd ?? "";
-  return {
-    teamName: config.name,
-    leadSessionId: config.leadSessionId,
-    projectSlug: leadCwd.replace(/[^a-zA-Z0-9]/g, "-")
-  };
+function higherMode(a, b) {
+  return b !== void 0 && RANKED.indexOf(b) > RANKED.indexOf(a) ? b : a;
 }
-async function discoverTeam(teamsRoot2, sessionsRoot, explicitTeam, opts = {}) {
-  if (explicitTeam) {
-    const config2 = await readJsonSafe(path13.join(teamsRoot2, explicitTeam, "config.json"));
-    return config2 ? toDiscovered(config2) : null;
-  }
-  const walk2 = await walkTeams(teamsRoot2, sessionsRoot, "", opts.projectsRoot);
-  const best = opts.session ? teamOfSession(walk2.teams, walk2.drivers, await forkChainOf(opts.projectsRoot, opts.session)) : autoTeam(walk2.teams);
-  if (!best) return null;
-  const config = await readJsonSafe(path13.join(teamsRoot2, best.name, "config.json"));
-  return config ? toDiscovered(config) : null;
-}
-async function readSessions(sessionsRoot) {
-  const facts = { live: /* @__PURE__ */ new Set(), busy: /* @__PURE__ */ new Set(), names: /* @__PURE__ */ new Map(), cwds: /* @__PURE__ */ new Map() };
-  let entries;
+
+// src/server/harness/claude/agent-files.ts
+import { promises as fs11 } from "node:fs";
+import path13 from "node:path";
+var AGENT_FILE = /^(agent-.+?)\.(jsonl|meta\.json)$/;
+var verdicts = /* @__PURE__ */ new Map();
+async function entriesOf(dir) {
   try {
-    entries = await fs11.readdir(sessionsRoot);
+    return await fs11.readdir(dir);
   } catch {
-    return facts;
+    return [];
   }
-  const docs = [];
-  for (const entry of entries) {
-    if (!entry.endsWith(".json")) continue;
-    const doc = await readJsonSafe(path13.join(sessionsRoot, entry));
-    if (typeof doc?.sessionId !== "string") continue;
-    docs.push({ sessionId: doc.sessionId, pid: doc.pid, name: doc.name, cwd: doc.cwd, status: doc.status });
-  }
-  const spares = await recycledSpares(
-    docs.map((d) => d.pid).filter((p) => typeof p === "number")
-  );
-  for (const doc of docs) {
-    if (typeof doc.pid === "number" && isPidAlive(doc.pid) && !spares.has(doc.pid)) {
-      facts.live.add(doc.sessionId);
-    }
-    if (doc.status !== "idle") facts.busy.add(doc.sessionId);
-    if (typeof doc.name === "string" && doc.name !== "") facts.names.set(doc.sessionId, doc.name);
-    if (typeof doc.cwd === "string" && doc.cwd !== "") facts.cwds.set(doc.sessionId, doc.cwd);
-  }
-  return facts;
 }
+async function isTeammate(sidecar) {
+  const known = verdicts.get(sidecar);
+  if (known !== void 0) return known;
+  try {
+    const meta = JSON.parse(await fs11.readFile(sidecar, "utf8"));
+    const verdict = meta.taskKind === "in_process_teammate";
+    verdicts.set(sidecar, verdict);
+    return verdict;
+  } catch {
+    return void 0;
+  }
+}
+async function agentFilesOf(sessionDir) {
+  const count = { teammates: 0, subagents: 0 };
+  if (!sessionDir) return count;
+  const dir = path13.join(sessionDir, "subagents");
+  const transcripts = /* @__PURE__ */ new Set();
+  const sidecars = /* @__PURE__ */ new Set();
+  for (const entry of await entriesOf(dir)) {
+    const match = AGENT_FILE.exec(entry);
+    if (match) (match[2] === "jsonl" ? transcripts : sidecars).add(match[1]);
+  }
+  for (const agent of /* @__PURE__ */ new Set([...transcripts, ...sidecars])) {
+    const teammate = sidecars.has(agent) && await isTeammate(path13.join(dir, `${agent}.meta.json`));
+    if (teammate) count.teammates += 1;
+    else if (transcripts.has(agent)) count.subagents += 1;
+  }
+  return count;
+}
+async function ranWorkflow(sessionDir) {
+  if (!sessionDir) return false;
+  const journals = await entriesOf(path13.join(sessionDir, "subagents", "workflows"));
+  if (journals.some((e) => e.startsWith("wf_"))) return true;
+  const snapshots = await entriesOf(path13.join(sessionDir, "workflows"));
+  return snapshots.some((e) => /^wf_.*\.json$/.test(e));
+}
+
+// src/server/harness/claude/transcript-meta.ts
+import { promises as fs12 } from "node:fs";
+import path14 from "node:path";
 var transcriptFacts = /* @__PURE__ */ new Map();
 function lastRecordField(buf, type, key2) {
   const marker = `"type":"${type}"`;
@@ -7071,7 +7038,7 @@ var HEAD_WINDOW = 64 * 1024;
 async function transcriptMeta(file) {
   let size;
   try {
-    size = (await fs11.stat(file)).size;
+    size = (await fs12.stat(file)).size;
   } catch {
     return {};
   }
@@ -7087,14 +7054,14 @@ async function transcriptMeta(file) {
     facts.spoke = facts.spoke || ask.spoke;
   };
   if (size > offset) {
-    const handle = await fs11.open(file, "r");
+    const handle = await fs12.open(file, "r");
     try {
       if (first && offset > 0) {
         const head = Buffer.alloc(Math.min(HEAD_WINDOW, size));
         await handle.read(head, 0, head.length, 0);
         facts.entrypoint = firstEntrypoint(head);
         learnAsk(head);
-        facts.cwd = lastCwds(head, path13.basename(path13.dirname(file))).filedUnder;
+        facts.cwd = lastCwds(head, path14.basename(path14.dirname(file))).filedUnder;
       }
       let read = Buffer.alloc(size - offset);
       await handle.read(read, 0, read.length, offset);
@@ -7112,7 +7079,7 @@ async function transcriptMeta(file) {
       const foundBranch = lastBranch(whole);
       facts.branch = foundBranch === null ? void 0 : foundBranch ?? facts.branch;
       facts.mode = lastDecidedMode(whole) ?? facts.mode;
-      const cwds = lastCwds(whole, path13.basename(path13.dirname(file)));
+      const cwds = lastCwds(whole, path14.basename(path14.dirname(file)));
       facts.cwd = cwds.filedUnder ?? facts.cwd;
       facts.lastCwd = cwds.last ?? facts.lastCwd;
       if (first && offset === 0) facts.entrypoint = firstEntrypoint(whole);
@@ -7133,10 +7100,84 @@ async function transcriptMeta(file) {
     spoke: facts.spoke
   };
 }
+
+// src/server/harness/claude/discovery.ts
+var execFileAsync2 = promisify4(execFile5);
+var IDLE_GRACE_MS = 10 * 60 * 1e3;
+function toDiscovered(config) {
+  const leadCwd = config.members.find((m) => m.agentId === config.leadAgentId)?.cwd ?? "";
+  return {
+    teamName: config.name,
+    leadSessionId: config.leadSessionId,
+    projectSlug: leadCwd.replace(/[^a-zA-Z0-9]/g, "-")
+  };
+}
+async function discoverTeam(teamsRoot2, sessionsRoot, explicitTeam, opts = {}) {
+  if (explicitTeam) {
+    const config2 = await readJsonSafe(path15.join(teamsRoot2, explicitTeam, "config.json"));
+    return config2 ? toDiscovered(config2) : null;
+  }
+  const walk2 = await walkTeams(teamsRoot2, sessionsRoot, "", opts.projectsRoot);
+  const best = opts.session ? teamOfSession(walk2.teams, walk2.drivers, await forkChainOf(opts.projectsRoot, opts.session)) : autoTeam(walk2.teams);
+  if (!best) return null;
+  const config = await readJsonSafe(path15.join(teamsRoot2, best.name, "config.json"));
+  return config ? toDiscovered(config) : null;
+}
+var SIDECAR_FILE = /^(\d+)\.json$/;
+async function readSessions(sessionsRoot) {
+  const facts = {
+    live: /* @__PURE__ */ new Set(),
+    busy: /* @__PURE__ */ new Set(),
+    names: /* @__PURE__ */ new Map(),
+    cwds: /* @__PURE__ */ new Map(),
+    unreadable: /* @__PURE__ */ new Set()
+  };
+  let entries;
+  try {
+    entries = await fs13.readdir(sessionsRoot);
+  } catch (err) {
+    if (err.code !== "ENOENT") facts.folderError = err;
+    return facts;
+  }
+  const unread = [];
+  const docs = [];
+  for (const entry of entries) {
+    if (!entry.endsWith(".json")) continue;
+    const doc = await readJsonSafe(path15.join(sessionsRoot, entry));
+    if (doc === null) {
+      const pid = SIDECAR_FILE.exec(entry)?.[1];
+      if (pid && !await isGone(path15.join(sessionsRoot, entry))) unread.push(Number(pid));
+      continue;
+    }
+    if (typeof doc.sessionId !== "string") continue;
+    docs.push({ sessionId: doc.sessionId, pid: doc.pid, name: doc.name, cwd: doc.cwd, status: doc.status });
+  }
+  const spares = await recycledSpares(
+    [...docs.map((d) => d.pid), ...unread].filter((p) => typeof p === "number")
+  );
+  for (const pid of unread) if (isPidAlive(pid) && !spares.has(pid)) facts.unreadable.add(pid);
+  for (const doc of docs) {
+    if (typeof doc.pid === "number" && isPidAlive(doc.pid) && !spares.has(doc.pid)) {
+      facts.live.add(doc.sessionId);
+    }
+    if (doc.status !== "idle") facts.busy.add(doc.sessionId);
+    if (typeof doc.name === "string" && doc.name !== "") facts.names.set(doc.sessionId, doc.name);
+    if (typeof doc.cwd === "string" && doc.cwd !== "") facts.cwds.set(doc.sessionId, doc.cwd);
+  }
+  return facts;
+}
+async function isGone(file) {
+  try {
+    await fs13.stat(file);
+    return false;
+  } catch (err) {
+    return err.code === "ENOENT";
+  }
+}
 async function branchOf(cwd) {
   if (!cwd) return void 0;
   try {
-    const head = await fs11.readFile(path13.join(cwd, ".git", "HEAD"), "utf8");
+    const head = await fs13.readFile(path15.join(cwd, ".git", "HEAD"), "utf8");
     const ref = /^ref:\s+refs\/heads\/(.+)$/m.exec(head.trim());
     return ref ? ref[1] : void 0;
   } catch {
@@ -7166,35 +7207,26 @@ async function lastActivityOf(teamDir, configMtimeMs) {
   let latest = configMtimeMs;
   let entries;
   try {
-    entries = await fs11.readdir(path13.join(teamDir, "inboxes"));
+    entries = await fs13.readdir(path15.join(teamDir, "inboxes"));
   } catch {
     return latest;
   }
   for (const entry of entries) {
     if (!entry.endsWith(".json")) continue;
     try {
-      const st = await fs11.stat(path13.join(teamDir, "inboxes", entry));
+      const st = await fs13.stat(path15.join(teamDir, "inboxes", entry));
       if (st.mtimeMs > latest) latest = st.mtimeMs;
     } catch {
     }
   }
   return latest;
 }
-async function subagentCountOf(sessionDir) {
-  if (!sessionDir) return 0;
-  try {
-    const entries = await fs11.readdir(path13.join(sessionDir, "subagents"));
-    return entries.filter((e) => /^agent-.*\.jsonl$/.test(e)).length;
-  } catch {
-    return 0;
-  }
-}
 async function workflowOf(sessionDir, now) {
   if (!sessionDir) return void 0;
-  const runsDir = path13.join(sessionDir, "subagents", "workflows");
+  const runsDir = path15.join(sessionDir, "subagents", "workflows");
   let entries;
   try {
-    entries = await fs11.readdir(runsDir);
+    entries = await fs13.readdir(runsDir);
   } catch {
     return void 0;
   }
@@ -7202,7 +7234,7 @@ async function workflowOf(sessionDir, now) {
   let journalMtimeMs = 0;
   for (const entry of entries) {
     try {
-      const st = await fs11.stat(path13.join(runsDir, entry, "journal.jsonl"));
+      const st = await fs13.stat(path15.join(runsDir, entry, "journal.jsonl"));
       if (st.mtimeMs > journalMtimeMs) {
         journalMtimeMs = st.mtimeMs;
         runId = entry;
@@ -7211,10 +7243,10 @@ async function workflowOf(sessionDir, now) {
     }
   }
   if (!runId) return void 0;
-  const snapshot = path13.join(sessionDir, "workflows", `${runId}.json`);
+  const snapshot = path15.join(sessionDir, "workflows", `${runId}.json`);
   let ended = false;
   try {
-    ended = (await fs11.stat(snapshot)).isFile();
+    ended = (await fs13.stat(snapshot)).isFile();
   } catch {
   }
   const name = ended ? await workflowNameOf(snapshot) : void 0;
@@ -7226,7 +7258,7 @@ async function workflowOf(sessionDir, now) {
 }
 async function workflowNameOf(snapshot) {
   try {
-    const raw = JSON.parse(await fs11.readFile(snapshot, "utf8"));
+    const raw = JSON.parse(await fs13.readFile(snapshot, "utf8"));
     return typeof raw.workflowName === "string" && raw.workflowName ? raw.workflowName : void 0;
   } catch {
     return void 0;
@@ -7234,19 +7266,19 @@ async function workflowNameOf(snapshot) {
 }
 async function entryIn(dir, match) {
   try {
-    const entry = (await fs11.readdir(dir)).find(match);
-    return entry === void 0 ? null : path13.join(dir, entry);
+    const entry = (await fs13.readdir(dir)).find(match);
+    return entry === void 0 ? null : path15.join(dir, entry);
   } catch {
     return null;
   }
 }
 async function workflowScriptOf(sessionDir, runId, knownRuns) {
   if (!knownRuns.has(runId)) return null;
-  const workflows = path13.join(sessionDir, "workflows");
-  const asExecuted = await entryIn(path13.join(workflows, "scripts"), (e) => e.endsWith(`-${runId}.js`));
+  const workflows = path15.join(sessionDir, "workflows");
+  const asExecuted = await entryIn(path15.join(workflows, "scripts"), (e) => e.endsWith(`-${runId}.js`));
   if (asExecuted) {
     try {
-      return { source: "as-executed", path: asExecuted, script: await fs11.readFile(asExecuted, "utf8") };
+      return { source: "as-executed", path: asExecuted, script: await fs13.readFile(asExecuted, "utf8") };
     } catch {
     }
   }
@@ -7261,17 +7293,17 @@ async function teamsOfLiveSessions(projectsRoot, sessions) {
   for (const sessionId of sessions.live) {
     const sessionDir = await sessionProjectDir(projectsRoot, sessionId, sessions.cwds.get(sessionId));
     if (!sessionDir) continue;
-    const dir = path13.join(sessionDir, "subagents");
+    const dir = path15.join(sessionDir, "subagents");
     let entries;
     try {
-      entries = await fs11.readdir(dir);
+      entries = await fs13.readdir(dir);
     } catch {
       continue;
     }
     for (const entry of entries) {
       if (!entry.endsWith(".meta.json")) continue;
       const meta = await readJsonSafe(
-        path13.join(dir, entry)
+        path15.join(dir, entry)
       );
       if (meta?.taskKind !== "in_process_teammate") continue;
       if (typeof meta.teamName === "string" && meta.teamName !== "") {
@@ -7284,20 +7316,20 @@ async function teamsOfLiveSessions(projectsRoot, sessions) {
 async function sessionProjectDir(projectsRoot, sessionId, cwd) {
   const isDir = async (dir) => {
     try {
-      return (await fs11.stat(dir)).isDirectory();
+      return (await fs13.stat(dir)).isDirectory();
     } catch {
       return false;
     }
   };
   const isFile = async (file) => {
     try {
-      return (await fs11.stat(file)).isFile();
+      return (await fs13.stat(file)).isFile();
     } catch {
       return false;
     }
   };
   const found = async (slug) => {
-    const dir = path13.join(projectsRoot, slug, sessionId);
+    const dir = path15.join(projectsRoot, slug, sessionId);
     if (await isDir(dir)) return dir;
     return await isFile(`${dir}.jsonl`) ? dir : null;
   };
@@ -7307,7 +7339,7 @@ async function sessionProjectDir(projectsRoot, sessionId, cwd) {
   }
   let slugs;
   try {
-    slugs = await fs11.readdir(projectsRoot);
+    slugs = await fs13.readdir(projectsRoot);
   } catch {
     return null;
   }
@@ -7320,7 +7352,7 @@ async function sessionProjectDir(projectsRoot, sessionId, cwd) {
 async function forkParentOf(transcript) {
   let head;
   try {
-    const fh = await fs11.open(transcript, "r");
+    const fh = await fs13.open(transcript, "r");
     try {
       const buf = Buffer.alloc(65536);
       const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
@@ -7350,9 +7382,23 @@ async function forkChainOf(projectsRoot, sessionId) {
   }
   return chain;
 }
+async function modeOfSession(sessionDir, members = 1) {
+  const { teammates, subagents } = await agentFilesOf(sessionDir);
+  const workflow = await ranWorkflow(sessionDir);
+  return { observedMode: observedModeOf({ members, teammates, workflow, subagents }), subagents };
+}
+async function seenFrom(team, sessionDir, now) {
+  return {
+    ...team,
+    ...await modeOfSession(sessionDir, team.members),
+    plannedMode: sessionDir ? (await transcriptMeta(`${sessionDir}.jsonl`)).mode : void 0,
+    workflow: await workflowOf(sessionDir, now)
+  };
+}
 function toSessionRow(team, driver, facts) {
   return {
     id: driver || team.leadSessionId,
+    harness: "claude",
     team: team.name,
     title: team.goal ?? team.name,
     members: team.members,
@@ -7360,7 +7406,8 @@ function toSessionRow(team, driver, facts) {
     busy: facts.busy,
     current: team.current,
     ...team.branch ? { branch: team.branch } : {},
-    ...team.mode ? { mode: team.mode } : {},
+    observedMode: team.observedMode,
+    ...team.plannedMode ? { plannedMode: team.plannedMode } : {},
     ...team.workflow ? { workflow: team.workflow } : {},
     ...team.subagents ? { subagents: team.subagents } : {},
     ...facts.diffstat ? { diffstat: facts.diffstat } : {}
@@ -7379,8 +7426,9 @@ async function listLive(teamsRoot2, sessionsRoot, projectsRoot, current) {
     if (!team.leadAlive) continue;
     const driver = leadSessions.get(team.name) ?? team.leadSessionId;
     const folder = team.folder ?? sessions.cwds.get(driver) ?? walk2.needsDiffstat.get(team.name) ?? "";
+    const seen = adopted.has(driver) ? await seenFrom(team, await sessionProjectDir(projectsRoot, driver, sessions.cwds.get(driver)), now) : team;
     rows.push(
-      toSessionRow(team, driver, {
+      toSessionRow(seen, driver, {
         busy: sessions.busy.has(driver),
         folder,
         diffstat: folder ? await diffstatOfCached(folder) : void 0
@@ -7402,18 +7450,20 @@ async function listLive(teamsRoot2, sessionsRoot, projectsRoot, current) {
     const folder = transcript.lastCwd ?? cwd;
     if (!folder) continue;
     const workflow = await workflowOf(dir, now);
-    const subagents = await subagentCountOf(dir);
+    const { observedMode, subagents } = await modeOfSession(dir);
     const diffstat = await diffstatOfCached(folder);
     const branch = transcript.branch ?? await branchOf(folder);
     rows.push({
       id: sessionId,
+      harness: "claude",
       title: sessions.names.get(sessionId) ?? transcript.title ?? `session-${sessionId.slice(0, 8)}`,
       members: 1,
       folder,
       busy: sessions.busy.has(sessionId),
       current: sessionId === current,
       ...branch ? { branch } : {},
-      ...transcript.mode ? { mode: transcript.mode } : {},
+      observedMode,
+      ...transcript.mode ? { plannedMode: transcript.mode } : {},
       ...workflow ? { workflow } : {},
       ...subagents > 0 ? { subagents } : {},
       ...diffstat ? { diffstat } : {}
@@ -7423,35 +7473,38 @@ async function listLive(teamsRoot2, sessionsRoot, projectsRoot, current) {
 }
 var TRANSCRIPT_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
 async function listPast(projectsRoot, sessionsRoot) {
-  const { live } = await readSessions(sessionsRoot);
-  const entriesOf = async (dir) => {
+  const { live, folderError } = await readSessions(sessionsRoot);
+  if (folderError !== void 0) throw folderError;
+  const entriesOf2 = async (dir) => {
     try {
-      return await fs11.readdir(dir);
+      return await fs13.readdir(dir);
     } catch {
       return [];
     }
   };
   const rows = [];
-  for (const slug of await entriesOf(projectsRoot)) {
-    for (const entry of await entriesOf(path13.join(projectsRoot, slug))) {
+  for (const slug of await entriesOf2(projectsRoot)) {
+    for (const entry of await entriesOf2(path15.join(projectsRoot, slug))) {
       const id = TRANSCRIPT_FILE.exec(entry)?.[1];
       if (!id || live.has(id)) continue;
-      const file = path13.join(projectsRoot, slug, entry);
+      const file = path15.join(projectsRoot, slug, entry);
       try {
-        const st = await fs11.stat(file);
+        const st = await fs13.stat(file);
         if (!st.isFile()) continue;
         const meta = await transcriptMeta(file);
         const folder = meta.lastCwd ?? meta.cwd;
         if (meta.entrypoint === "sdk-cli" || !meta.spoke || !folder) continue;
-        const subagents = await subagentCountOf(path13.join(projectsRoot, slug, id));
+        const { observedMode, subagents } = await modeOfSession(path15.join(projectsRoot, slug, id));
         rows.push({
           id,
+          harness: "claude",
           title: meta.title ?? meta.prompt ?? meta.command ?? `session-${id.slice(0, 8)}`,
           folder,
           resumeFrom: meta.cwd ?? folder,
           endedAt: st.mtimeMs,
           ...meta.branch ? { branch: meta.branch } : {},
-          ...meta.mode ? { mode: meta.mode } : {},
+          observedMode,
+          ...meta.mode ? { plannedMode: meta.mode } : {},
           ...subagents > 0 ? { subagents } : {}
         });
       } catch (err) {
@@ -7464,7 +7517,7 @@ async function listPast(projectsRoot, sessionsRoot) {
 async function walkTeams(teamsRoot2, sessionsRoot, current, projectsRoot) {
   let entries = [];
   try {
-    entries = await fs11.readdir(teamsRoot2);
+    entries = await fs13.readdir(teamsRoot2);
   } catch {
   }
   const sessions = await readSessions(sessionsRoot);
@@ -7478,16 +7531,16 @@ async function walkTeams(teamsRoot2, sessionsRoot, current, projectsRoot) {
   const leadSessions = /* @__PURE__ */ new Map();
   const needsDiffstat = /* @__PURE__ */ new Map();
   for (const name of entries) {
-    const teamDir = path13.join(teamsRoot2, name);
+    const teamDir = path15.join(teamsRoot2, name);
     let configMtimeMs;
     try {
-      const st = await fs11.stat(path13.join(teamDir, "config.json"));
+      const st = await fs13.stat(path15.join(teamDir, "config.json"));
       if (!st.isFile()) continue;
       configMtimeMs = st.mtimeMs;
     } catch {
       continue;
     }
-    const config = await readJsonSafe(path13.join(teamDir, "config.json"));
+    const config = await readJsonSafe(path15.join(teamDir, "config.json"));
     if (!config || typeof config.name !== "string" || !Array.isArray(config.members)) continue;
     const leadSessionId = typeof config.leadSessionId === "string" ? config.leadSessionId : "";
     const leadSession = liveTeams.get(name) ?? leadSessionId;
@@ -7508,7 +7561,8 @@ async function walkTeams(teamsRoot2, sessionsRoot, current, projectsRoot) {
         // sidecar exists. `listLive` filters on `leadAlive`, which stays false.
         live: now - configMtimeMs < IDLE_GRACE_MS,
         current: false,
-        state: "done"
+        state: "done",
+        observedMode: observedModeOf({ members: config.members.length, teammates: 0, workflow: false, subagents: 0 })
       });
       continue;
     }
@@ -7517,7 +7571,7 @@ async function walkTeams(teamsRoot2, sessionsRoot, current, projectsRoot) {
     leadSessions.set(name, leadSession);
     const leadDir = projectsRoot && leadSession ? await sessionProjectDir(projectsRoot, leadSession, sessions.cwds.get(leadSession) ?? lead?.cwd) : null;
     const workflow = await workflowOf(leadDir, now);
-    const subagents = await subagentCountOf(leadDir);
+    const { observedMode, subagents } = await modeOfSession(leadDir, config.members.length);
     const state = !leadAlive ? "done" : sessions.busy.has(leadSession) ? "live" : "idle";
     needsDiffstat.set(name, leadCwd);
     const leadTranscript = leadDir ? await transcriptMeta(`${leadDir}.jsonl`) : {};
@@ -7542,7 +7596,8 @@ async function walkTeams(teamsRoot2, sessionsRoot, current, projectsRoot) {
       // Where the lead last worked — never members[].cwd, which a re-keyed
       // team leaves naming the folder its stale lead joined from.
       ...leadTranscript.lastCwd ? { folder: leadTranscript.lastCwd } : {},
-      ...leadTranscript.mode ? { mode: leadTranscript.mode } : {},
+      observedMode,
+      ...leadTranscript.mode ? { plannedMode: leadTranscript.mode } : {},
       ...workflow ? { workflow } : {},
       ...subagents > 0 ? { subagents } : {}
     });
@@ -7593,6 +7648,155 @@ function adoptByCwd(teams, leadCwds, leadSessions, sessions, now) {
   }
   return adopted;
 }
+
+// src/server/harness/claude/index.ts
+var CLAUDE_INFO = {
+  id: "claude",
+  label: "claude",
+  capabilities: {
+    teams: true,
+    workflows: true,
+    messaging: true,
+    approvals: true,
+    tasks: true,
+    tokenUsage: true,
+    cost: true,
+    exactTimestamps: true,
+    brief: true
+  }
+};
+function countRunning(facts) {
+  if (facts.folderError !== void 0) throw facts.folderError;
+  return facts.live.size + facts.unreadable.size;
+}
+function createClaudeHarness(roots) {
+  let walk2;
+  return {
+    info: CLAUDE_INFO,
+    lastWalk: () => walk2,
+    async listLive(current) {
+      try {
+        const listing = await listLive(roots.teams, roots.sessions, roots.projects, current);
+        const running = countRunning(listing.walk.sessions);
+        walk2 = listing.walk;
+        return { rows: listing.rows, running };
+      } catch (err) {
+        walk2 = void 0;
+        throw err;
+      }
+    },
+    async running(except) {
+      const facts = await readSessions(roots.sessions);
+      return countRunning(facts) - (except !== void 0 && facts.live.has(except) ? 1 : 0);
+    },
+    listPast: () => listPast(roots.projects, roots.sessions)
+  };
+}
+
+// src/server/harness/registry.ts
+var markCurrent = (rows, session, team) => rows.map((r) => ({ ...r, current: r.id === session || team !== "" && r.team === team }));
+function createRegistry(harnesses) {
+  const lastRows = /* @__PURE__ */ new Map();
+  const askAll = (what, ask) => Promise.all(
+    harnesses.map(async (h) => {
+      try {
+        return { id: h.info.id, value: await ask(h) };
+      } catch (err) {
+        logError(`${h.info.id}: ${what}`, err);
+        return { id: h.info.id };
+      }
+    })
+  );
+  return {
+    infos: harnesses.map((h) => h.info),
+    async listLive(current) {
+      const answers = await askAll("list live sessions", (h) => h.listLive(current));
+      for (const { id, value } of answers) if (value) lastRows.set(id, value.rows);
+      return {
+        // A failed read keeps the rows it had, so one bad read cannot empty the picker.
+        rows: answers.flatMap(({ id, value }) => value?.rows ?? markCurrent(lastRows.get(id) ?? [], current, current)),
+        running: answers.reduce((n, { value }) => n + (value?.running ?? 0), 0),
+        complete: answers.every(({ value }) => value !== void 0)
+      };
+    },
+    async running(except) {
+      const answers = await askAll("count running sessions", (h) => h.running(except));
+      return {
+        running: answers.reduce((n, { value }) => n + (value ?? 0), 0),
+        complete: answers.every(({ value }) => value !== void 0)
+      };
+    },
+    async listPast() {
+      const answers = await askAll("list ended sessions", (h) => h.listPast());
+      if (answers.every(({ value }) => value === void 0)) {
+        throw new Error("no harness could list its ended sessions");
+      }
+      return answers.flatMap(({ value }) => value ?? []).sort((a, b) => b.endedAt - a.endedAt);
+    }
+  };
+}
+
+// src/shared/harness.ts
+var HARNESS_IDS = ["claude", "codex", "cursor"];
+var SEPARATOR = "__";
+function parseSessionKey(key2) {
+  const at = key2.indexOf(SEPARATOR);
+  const harness = HARNESS_IDS.find((h) => h !== "claude" && h === key2.slice(0, at));
+  const id = key2.slice(at + SEPARATOR.length);
+  return at > 0 && harness && id !== "" ? { harness, id } : { harness: "claude", id: key2 };
+}
+
+// src/server/index.ts
+var DEFAULT_PORT = 4823;
+var FOLLOW_INTERVAL_MS = 3e3;
+var SECONDARY_IDLE_MS = 3e4;
+var IDLE_EXIT_TICKS = 10;
+function parseArgs(argv) {
+  let command = "run";
+  let port = DEFAULT_PORT;
+  let readOnly = false;
+  let confirm = false;
+  let claudeHome = process.env.CLAUDE_CONFIG_DIR || path16.join(os2.homedir(), ".claude");
+  let team;
+  let session;
+  let cwd = process.cwd();
+  let json2 = false;
+  let since;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "setup" || arg === "uninstall" || arg === "measure") command = arg;
+    else if (arg === "--read-only") readOnly = true;
+    else if (arg === "--yes") confirm = true;
+    else if (arg === "--cwd") cwd = argv[++i];
+    else if (arg.startsWith("--cwd=")) cwd = arg.slice("--cwd=".length);
+    else if (arg === "--port") port = Number(argv[++i]);
+    else if (arg.startsWith("--port=")) port = Number(arg.slice("--port=".length));
+    else if (arg === "--claude-home") claudeHome = argv[++i];
+    else if (arg.startsWith("--claude-home=")) claudeHome = arg.slice("--claude-home=".length);
+    else if (arg === "--team") team = argv[++i];
+    else if (arg.startsWith("--team=")) team = arg.slice("--team=".length);
+    else if (arg === "--session") session = argv[++i];
+    else if (arg.startsWith("--session=")) session = arg.slice("--session=".length);
+    else if (arg === "--json") json2 = true;
+    else if (arg === "--since") since = argv[++i];
+    else if (arg.startsWith("--since=")) since = arg.slice("--since=".length);
+    else if (command === "measure" && !arg.startsWith("-")) session = arg;
+  }
+  return {
+    command,
+    port,
+    readOnly,
+    confirm,
+    claudeHome,
+    settingsPath: path16.join(claudeHome, "settings.json"),
+    dbPath: path16.join(claudeHome, "team8-ai", "events.db"),
+    team,
+    session,
+    cwd,
+    json: json2,
+    since
+  };
+}
 function fencedSink(live, generation, current) {
   const mine = () => generation === current();
   return {
@@ -7606,7 +7810,24 @@ function fencedSink(live, generation, current) {
     }
   };
 }
-var markCurrent = (rows, session, team) => rows.map((r) => ({ ...r, current: r.id === session || team !== "" && r.team === team }));
+function modesOnFrame(state, runs, rows, session, team, facts) {
+  const row = rows?.find((r) => r.current && r.id === session) ?? (team ? rows?.find((r) => r.current && r.team === team) : void 0);
+  const plannedMode = row?.plannedMode ?? facts.plannedMode;
+  const known = row || facts.observedMode || state.agents.length > 0 || runs.length > 0;
+  if (!known) return { plannedMode, ...rows ? { sessions: rows } : {} };
+  const shown = observedModeOf({
+    members: state.agents.length,
+    teammates: 0,
+    workflow: runs.length > 0,
+    subagents: Object.values(state.subagents ?? {}).filter((list) => list.length > 0).length
+  });
+  const observedMode = higherMode(higherMode(shown, row?.observedMode), facts.observedMode);
+  return {
+    observedMode,
+    plannedMode,
+    ...rows ? { sessions: rows.map((r) => r === row ? { ...r, observedMode, plannedMode } : r) } : {}
+  };
+}
 async function main(argv) {
   const cli = parseArgs(argv);
   if (cli.command === "measure") {
@@ -7641,10 +7862,12 @@ async function main(argv) {
     logError(`port ${cli.port} unavailable, exiting`, err);
     process.exit(1);
   }
-  const teamsRoot2 = path13.join(cli.claudeHome, "teams");
-  const sessionsRoot = path13.join(cli.claudeHome, "sessions");
-  const projectsRoot = path13.join(cli.claudeHome, "projects");
+  const teamsRoot2 = path16.join(cli.claudeHome, "teams");
+  const sessionsRoot = path16.join(cli.claudeHome, "sessions");
+  const projectsRoot = path16.join(cli.claudeHome, "projects");
   setTeamsRoot(teamsRoot2);
+  const claude = createClaudeHarness({ teams: teamsRoot2, sessions: sessionsRoot, projects: projectsRoot });
+  const registry = createRegistry([claude]);
   const discovered = await discoverTeam(teamsRoot2, sessionsRoot, cli.team, { session: cli.session, projectsRoot });
   const teamName = discovered?.teamName ?? cli.team;
   let leadSessionId = discovered?.leadSessionId ?? cli.session;
@@ -7671,6 +7894,7 @@ async function main(argv) {
     const lead = (team.agents.find((a) => a.isLead) ?? team.agents[0])?.name;
     briefs.observe({ agents: team.agents, tasks: team.tasks }, hub.clients > 0);
     const foreign = permits.list().filter((p) => p.session !== void 0);
+    const rows = liveRows ? markCurrent(liveRows, currentSession, currentTeam).map((r) => foreign.some((p) => p.session === r.id) ? { ...r, needsYou: true } : r) : void 0;
     return {
       ...team,
       needsYou: [...team.needsYou, ...foreign.flatMap((p) => p.session === leadSessionId && p.card ? [p.card] : [])],
@@ -7681,9 +7905,10 @@ async function main(argv) {
       // A session with no team config projects '' here; the picker needs the id
       // to name and mark the session on screen.
       leadSessionId: team.leadSessionId || (leadSessionId ?? ""),
+      ...leadSessionId ? { harness: parseSessionKey(leadSessionId).harness } : {},
+      harnesses: registry.infos,
       mode: modeOf(team.agents.length, workflows),
-      decidedMode: leadFacts.mode,
-      ...liveRows ? { sessions: markCurrent(liveRows, currentSession, currentTeam).map((r) => foreign.some((p) => p.session === r.id) ? { ...r, needsYou: true } : r) } : {},
+      ...modesOnFrame(team, workflows, rows, currentSession || leadSessionId, currentTeam, leadFacts),
       switching,
       leadReachable: leadSessionId !== void 0 && outbox.reachable(leadSessionId),
       watching,
@@ -7715,7 +7940,7 @@ async function main(argv) {
   const ingestPaths = {
     projects: projectsRoot,
     teams: teamsRoot2,
-    tasks: path13.join(cli.claudeHome, "tasks"),
+    tasks: path16.join(cli.claudeHome, "tasks"),
     sessions: sessionsRoot
   };
   const startIngest = (gen, team, lead, carry) => startFileIngest(fencedSink(live, gen, () => generation), {
@@ -7738,18 +7963,26 @@ async function main(argv) {
   let ingest = startIngest(generation, teamName, leadSessionId);
   await ingest.sweep();
   let leadFacts = {};
-  const leadFactsOf = async (id) => {
-    if (!id) return {};
-    const sessions = await readSessions(sessionsRoot);
-    const dir = await sessionProjectDir(projectsRoot, id, sessions.cwds.get(id));
+  const leadFactsOf = async (id, members = 1, read) => {
+    if (!id && members < 2) return {};
+    const sessions = read ?? await readSessions(sessionsRoot);
+    const dir = id ? await sessionProjectDir(projectsRoot, id, sessions.cwds.get(id)) : null;
     const meta = dir ? await transcriptMeta(`${dir}.jsonl`) : {};
-    return { sessionName: sessions.names.get(id) ?? meta.title, branch: meta.branch, mode: meta.mode };
+    return {
+      sessionName: sessions.names.get(id ?? "") ?? meta.title,
+      branch: meta.branch,
+      plannedMode: meta.mode,
+      ...dir || members >= 2 ? { observedMode: (await modeOfSession(dir, members)).observedMode } : {}
+    };
   };
   const secondaries = /* @__PURE__ */ new Map();
   const openSecondary = async (sessionId) => {
     const walk2 = await walkTeams(teamsRoot2, sessionsRoot, sessionId, projectsRoot);
     const team = teamOfSession(walk2.teams, walk2.drivers, await forkChainOf(projectsRoot, sessionId));
     if (!team && !await sessionProjectDir(projectsRoot, sessionId, walk2.sessions.cwds.get(sessionId))) return null;
+    const driver = team ? walk2.drivers.get(team.name) : void 0;
+    const about = driver && await sessionProjectDir(projectsRoot, driver, walk2.sessions.cwds.get(driver)) ? driver : sessionId;
+    let ownFacts = await leadFactsOf(about);
     const own = openStore(cli.dbPath, "");
     const snapshot = () => {
       const events = own.replay();
@@ -7758,6 +7991,8 @@ async function main(argv) {
       return {
         ...state,
         leadSessionId: state.leadSessionId || (team?.leadSessionId || sessionId),
+        harness: parseSessionKey(sessionId).harness,
+        harnesses: registry.infos,
         mode: modeOf(state.agents.length, workflows),
         workflows,
         build,
@@ -7765,7 +8000,7 @@ async function main(argv) {
         // marks its picker row from these.
         watching: { kind: "session", id: sessionId },
         leadReachable: false,
-        ...liveRows ? { sessions: markCurrent(liveRows, sessionId, team?.name ?? "") } : {}
+        ...modesOnFrame(state, workflows, liveRows && markCurrent(liveRows, sessionId, team?.name ?? ""), about, team?.name, ownFacts)
       };
     };
     const secHub = createStream(snapshot);
@@ -7791,6 +8026,14 @@ async function main(argv) {
     await secIngest.sweep();
     return {
       hub: secHub,
+      async refresh(read) {
+        try {
+          ownFacts = await leadFactsOf(about, 1, read);
+        } catch (err) {
+          logError(`read ${about}`, err);
+        }
+        secHub.publish();
+      },
       close() {
         secIngest.close();
         secHub.close();
@@ -7873,7 +8116,7 @@ async function main(argv) {
     if (currentSession !== "") store.setTeam(currentSession);
     carryByTarget.set(currentTeam || currentSession, carry);
   };
-  const retarget = async (team, lead, asked, tab) => {
+  const retarget = async (team, lead, facts, asked, tab) => {
     hub.publish();
     const gen = ++generation;
     leaveTarget(asked);
@@ -7881,7 +8124,7 @@ async function main(argv) {
     leadSessionId = lead;
     currentTeam = team;
     currentSession = "";
-    leadFacts = {};
+    leadFacts = facts;
     ingest = startIngest(gen, team, lead, carryByTarget.get(team));
     await ingest.sweep();
     await rehome(lead, asked, tab);
@@ -7893,6 +8136,11 @@ async function main(argv) {
     const walk2 = await walkTeams(teamsRoot2, sessionsRoot, session, projectsRoot);
     return teamOfSession(walk2.teams, walk2.drivers, await forkChainOf(projectsRoot, session))?.name === team;
   };
+  const overtaken = (target) => ({
+    ok: false,
+    reason: "busy",
+    message: `another pick came in before the switch to ${target}`
+  });
   const selectTeam = async (team) => {
     if (team === currentTeam) {
       watch2({ kind: "team", name: team });
@@ -7902,14 +8150,15 @@ async function main(argv) {
       return { ok: false, reason: "busy", message: `a team switch is already running \u2014 retry ${team}` };
     }
     switching = true;
+    const before = watching;
     try {
       let exists = false;
       try {
-        exists = (await fs11.stat(path13.join(teamsRoot2, team))).isDirectory();
+        exists = (await fs14.stat(path16.join(teamsRoot2, team))).isDirectory();
       } catch {
       }
       if (!exists) return { ok: false, reason: "missing", message: `no team ${team}` };
-      const config = await readJsonSafe(path13.join(teamsRoot2, team, "config.json"));
+      const config = await readJsonSafe(path16.join(teamsRoot2, team, "config.json"));
       if (!config || typeof config.name !== "string" || !Array.isArray(config.members)) {
         logError(`select ${team}`, new Error("config.json is missing or unreadable"));
         return {
@@ -7919,7 +8168,10 @@ async function main(argv) {
         };
       }
       const lead = typeof config.leadSessionId === "string" ? config.leadSessionId : "";
-      await retarget(team, lead, await formedBy(team, lead, currentSession) ? currentSession : void 0);
+      const asked = await formedBy(team, lead, currentSession) ? currentSession : void 0;
+      const facts = await factsOf({ team, lead, members: config.members.length });
+      if (watching !== before) return overtaken(team);
+      await retarget(team, lead, facts, asked);
       watch2({ kind: "team", name: team });
       return { ok: true, changed: true };
     } finally {
@@ -7927,7 +8179,7 @@ async function main(argv) {
       hub.publish();
     }
   };
-  const retargetSession = async (sessionId, tab) => {
+  const retargetSession = async (sessionId, facts, tab) => {
     hub.publish();
     const gen = ++generation;
     leaveTarget();
@@ -7935,26 +8187,33 @@ async function main(argv) {
     leadSessionId = sessionId;
     currentTeam = "";
     currentSession = sessionId;
-    leadFacts = {};
+    leadFacts = facts;
     ingest = startIngest(gen, void 0, sessionId, carryByTarget.get(sessionId));
     await ingest.sweep();
-    leadFacts = await leadFactsOf(sessionId);
     await rehome(sessionId, sessionId, tab);
     hub.publish();
+  };
+  const factsOf = async (target, read) => {
+    try {
+      return "team" in target ? await leadFactsOf(target.lead, target.members, read) : await leadFactsOf(target.session, 1, read);
+    } catch (err) {
+      logError("read the target of a switch", err);
+      return {};
+    }
   };
   const targetOf = async (walk2) => {
     if (watching.kind === "team") return void 0;
     if (watching.kind === "session") {
       const id = watching.id;
       const team2 = teamOfSession(walk2.teams, walk2.drivers, await forkChainOf(projectsRoot, id));
-      return team2 ? { team: team2.name, lead: team2.leadSessionId || id } : { session: id };
+      return team2 ? { team: team2.name, lead: team2.leadSessionId || id, members: team2.members } : { session: id };
     }
     if (walk2.teams.some((t) => t.name === currentTeam && t.members >= 2 && t.live)) return void 0;
     const team = autoTeam(walk2.teams);
-    return team ? { team: team.name, lead: team.leadSessionId } : void 0;
+    return team ? { team: team.name, lead: team.leadSessionId, members: team.members } : void 0;
   };
   const shows = (target) => "team" in target ? target.team === currentTeam : currentTeam === "" && target.session === currentSession;
-  const moveTo = (target, asked, tab) => "team" in target ? retarget(target.team, target.lead, asked, tab) : retargetSession(target.session, tab);
+  const moveTo = (target, facts, asked, tab) => "team" in target ? retarget(target.team, target.lead, facts, asked, tab) : retargetSession(target.session, facts, tab);
   const selectSession = async (sessionId, tab) => {
     if (switching) {
       return {
@@ -7964,19 +8223,22 @@ async function main(argv) {
       };
     }
     switching = true;
+    const before = watching;
     try {
       const walk2 = await walkTeams(teamsRoot2, sessionsRoot, sessionId, projectsRoot);
       const team = teamOfSession(walk2.teams, walk2.drivers, await forkChainOf(projectsRoot, sessionId));
       if (!team && !await sessionProjectDir(projectsRoot, sessionId, walk2.sessions.cwds.get(sessionId))) {
         return { ok: false, reason: "missing", message: `no session ${sessionId}` };
       }
+      const target = team ? { team: team.name, lead: team.leadSessionId || sessionId, members: team.members } : { session: sessionId };
+      const facts = shows(target) ? {} : await factsOf(target, walk2.sessions);
+      if (watching !== before) return overtaken(sessionId);
       watch2({ kind: "session", id: sessionId });
-      const target = team ? { team: team.name, lead: team.leadSessionId || sessionId } : { session: sessionId };
       if (shows(target)) {
         if (tab) await claimTab(tab, sessionId);
         return { ok: true, changed: false };
       }
-      await moveTo(target, sessionId, tab);
+      await moveTo(target, facts, sessionId, tab);
       return { ok: true, changed: true };
     } finally {
       switching = false;
@@ -8015,10 +8277,7 @@ async function main(argv) {
       // Respond first: the hook's curl treats a dropped reply as a crash and
       // runs console-restart.sh, which would bring this console straight back.
       onSessionEnd: (sid) => setTimeout(() => {
-        void readSessions(sessionsRoot).then((facts) => {
-          facts.live.delete(sid);
-          if (facts.live.size === 0) return stopIdle();
-        }).catch((err) => logError("session end", err));
+        void registry.running(sid).then(({ running, complete }) => complete && running === 0 ? stopIdle() : void 0).catch((err) => logError("session end", err));
       }, 250)
     }),
     stream: hub,
@@ -8041,7 +8300,7 @@ async function main(argv) {
     },
     selectTeam,
     selectSession,
-    listPast: () => listPast(projectsRoot, sessionsRoot),
+    listPast: () => registry.listPast(),
     streamFor,
     generateBrief: async (sessionId) => {
       const state = publish();
@@ -8055,13 +8314,15 @@ async function main(argv) {
   const followRealTeam = async () => {
     if (switching) return;
     const gen = generation;
-    const { rows, walk: walk2 } = await listLive(teamsRoot2, sessionsRoot, projectsRoot, currentTeam || currentSession);
+    const { rows, running, complete } = await registry.listLive(currentTeam || currentSession);
+    const walk2 = claude.lastWalk();
     build = withInstalled(build, await installedVersion(cli.claudeHome));
     const mine = rows.find((r) => r.current);
-    const facts = mine ? { sessionName: mine.title, branch: mine.branch, mode: mine.mode } : await leadFactsOf(currentTeam ? leadSessionId : currentSession);
+    const facts = mine ? { sessionName: mine.title, branch: mine.branch, observedMode: mine.observedMode, plannedMode: mine.plannedMode } : await leadFactsOf(currentTeam ? leadSessionId : currentSession);
     if (gen !== generation) return;
+    const learned = JSON.stringify(facts) !== JSON.stringify(leadFacts);
     leadFacts = facts;
-    idleTicks = walk2.sessions.live.size === 0 ? idleTicks + 1 : 0;
+    idleTicks = running > 0 ? 0 : complete ? idleTicks + 1 : idleTicks;
     if (idleTicks >= IDLE_EXIT_TICKS) {
       await stopIdle();
       return;
@@ -8071,16 +8332,20 @@ async function main(argv) {
       liveRows = rows;
       liveRowsJson = json2;
       hub.publish();
-      for (const pending of secondaries.values()) void pending.then((sec2) => sec2?.hub.publish(), () => {
+      for (const pending of secondaries.values()) void pending.then((sec2) => sec2?.refresh(walk2?.sessions), () => {
       });
+    } else if (learned) {
+      hub.publish();
     }
     const asked = watching;
-    const target = await targetOf(walk2);
-    if (switching || gen !== generation || watching !== asked || !target || shows(target)) return;
+    const target = walk2 ? await targetOf(walk2) : void 0;
+    if (!target || shows(target)) return;
+    const found = await factsOf(target, walk2?.sessions);
+    if (switching || gen !== generation || watching !== asked || shows(target)) return;
     switching = true;
     try {
       logInfo(`following ${"team" in target ? target.team : target.session}`);
-      await moveTo(target, asked.kind === "session" ? asked.id : void 0);
+      await moveTo(target, found, asked.kind === "session" ? asked.id : void 0);
     } catch (err) {
       logError("follow", err);
     } finally {
@@ -8098,7 +8363,7 @@ async function main(argv) {
   process.on("SIGTERM", stop);
   return 0;
 }
-if (process.argv[1] && import.meta.url.endsWith(path13.basename(process.argv[1]))) {
+if (process.argv[1] && import.meta.url.endsWith(path16.basename(process.argv[1]))) {
   main(process.argv.slice(2)).then((code) => {
     process.exitCode = code;
   }).catch((err) => {
@@ -8109,22 +8374,9 @@ if (process.argv[1] && import.meta.url.endsWith(path13.basename(process.argv[1])
 export {
   DEFAULT_PORT,
   FOLLOW_INTERVAL_MS,
-  HEAD_WINDOW,
   IDLE_EXIT_TICKS,
-  IDLE_GRACE_MS,
   SECONDARY_IDLE_MS,
-  TAIL_WINDOW,
-  discoverTeam,
   fencedSink,
-  forkChainOf,
-  listLive,
-  listPast,
   main,
-  parseArgs,
-  parseShortstat,
-  sessionProjectDir,
-  toSessionRow,
-  transcriptMeta,
-  walkTeams,
-  workflowScriptOf
+  parseArgs
 };
