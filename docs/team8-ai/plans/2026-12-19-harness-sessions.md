@@ -1082,7 +1082,7 @@ export async function modeOfSession(
       ? await modeOfSession(await sessionProjectDir(projectsRoot, driver, sessions.cwds.get(driver)), team.members)
       : undefined;
     const seen: TeamSummary = own
-      ? { ...team, observedMode: higherMode(own.observedMode, team.observedMode), subagents: own.subagents || team.subagents }
+      ? { ...team, observedMode: own.observedMode, subagents: own.subagents }
       : team;
 ```
 
