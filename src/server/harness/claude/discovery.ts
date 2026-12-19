@@ -491,6 +491,7 @@ export function toSessionRow(
 ): SessionRow {
   return {
     id: driver || team.leadSessionId,
+    harness: 'claude',
     team: team.name,
     title: team.goal ?? team.name,
     members: team.members,
@@ -568,6 +569,7 @@ export async function listLive(
     const branch = transcript.branch ?? (await branchOf(folder));
     rows.push({
       id: sessionId,
+      harness: 'claude',
       title: sessions.names.get(sessionId) ?? transcript.title ?? `session-${sessionId.slice(0, 8)}`,
       members: 1,
       folder,
@@ -617,6 +619,7 @@ export async function listPast(projectsRoot: string, sessionsRoot: string): Prom
         const subagents = await subagentCountOf(path.join(projectsRoot, slug, id));
         rows.push({
           id,
+          harness: 'claude',
           title: meta.title ?? meta.prompt ?? meta.command ?? `session-${id.slice(0, 8)}`,
           folder,
           resumeFrom: meta.cwd ?? folder,

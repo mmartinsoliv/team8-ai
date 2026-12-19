@@ -23,11 +23,14 @@ import { logError, logInfo } from './log';
 import { runMeasure } from './measure/cli';
 import type { TeamConfig } from '../shared/roster';
 import {
-  discoverTeam, forkChainOf, listLive, listPast, readSessions, sessionProjectDir, walkTeams, workflowScriptOf,
+  discoverTeam, forkChainOf, readSessions, sessionProjectDir, walkTeams, workflowScriptOf,
   type TeamWalk,
 } from './harness/claude/discovery';
+import { createClaudeHarness } from './harness/claude';
 import { transcriptMeta } from './harness/claude/transcript-meta';
-import type { DecidedMode, PastSession, SessionRow, TeamSummary, TeamState, Watching } from '../shared/domain';
+import { createRegistry } from './harness/registry';
+import { parseSessionKey } from '../shared/harness';
+import type { DecidedMode, SessionRow, TeamState, Watching } from '../shared/domain';
 
 export const DEFAULT_PORT = 4823;
 /**
@@ -215,6 +218,8 @@ export async function main(argv: string[]): Promise<number> {
   const sessionsRoot = path.join(cli.claudeHome, 'sessions');
   const projectsRoot = path.join(cli.claudeHome, 'projects');
   setTeamsRoot(teamsRoot);
+  const claude = createClaudeHarness({ teams: teamsRoot, sessions: sessionsRoot, projects: projectsRoot });
+  const registry = createRegistry([claude]);
 
   const discovered = await discoverTeam(teamsRoot, sessionsRoot, cli.team, { session: cli.session, projectsRoot });
   // --team can name a team whose config.json has not been written yet (the
@@ -284,6 +289,8 @@ export async function main(argv: string[]): Promise<number> {
       // A session with no team config projects '' here; the picker needs the id
       // to name and mark the session on screen.
       leadSessionId: team.leadSessionId || (leadSessionId ?? ''),
+      ...(leadSessionId ? { harness: parseSessionKey(leadSessionId).harness } : {}),
+      harnesses: registry.infos,
       mode: modeOf(team.agents.length, workflows),
       decidedMode: leadFacts.mode,
       ...(liveRows
@@ -418,6 +425,8 @@ export async function main(argv: string[]): Promise<number> {
       return {
         ...state,
         leadSessionId: state.leadSessionId || (team?.leadSessionId || sessionId),
+        harness: parseSessionKey(sessionId).harness,
+        harnesses: registry.infos,
         mode: modeOf(state.agents.length, workflows),
         workflows,
         build,
@@ -760,12 +769,10 @@ export async function main(argv: string[]): Promise<number> {
       // runs console-restart.sh, which would bring this console straight back.
       onSessionEnd: (sid) =>
         setTimeout(() => {
-          void readSessions(sessionsRoot)
-            .then((facts) => {
-              // The ending session's own pid still answers while its hooks run.
-              facts.live.delete(sid);
-              if (facts.live.size === 0) return stopIdle();
-            })
+          // The ending session's own pid still answers while its hooks run.
+          void registry
+            .running(sid)
+            .then(({ running, complete }) => (complete && running === 0 ? stopIdle() : undefined))
             .catch((err: unknown) => logError('session end', err));
         }, 250),
     }),
@@ -789,7 +796,7 @@ export async function main(argv: string[]): Promise<number> {
     },
     selectTeam,
     selectSession,
-    listPast: () => listPast(projectsRoot, sessionsRoot),
+    listPast: () => registry.listPast(),
     streamFor,
     generateBrief: async (sessionId: string) => {
       const state = publish();
@@ -820,7 +827,8 @@ export async function main(argv: string[]): Promise<number> {
     // though it also resets `switching` back to false before we resume — the
     // same bug `onTeam`'s `gen !== generation` check guards against.
     const gen = generation;
-    const { rows, walk } = await listLive(teamsRoot, sessionsRoot, projectsRoot, currentTeam || currentSession);
+    const { rows, running, complete } = await registry.listLive(currentTeam || currentSession);
+    const walk = claude.lastWalk();
     // `claude plugin update` can land a newer build while this one serves.
     build = withInstalled(build, await installedVersion(cli.claudeHome));
 
@@ -844,7 +852,8 @@ export async function main(argv: string[]): Promise<number> {
     // console would otherwise sit on whatever it last showed — a dead session
     // over an empty picker. Recorded as `auto` first, so the hook that brings
     // it back for the next session does not reopen the one that is gone.
-    idleTicks = walk.sessions.live.size === 0 ? idleTicks + 1 : 0;
+    // An adapter that failed says nothing about whether a session is running.
+    idleTicks = running > 0 ? 0 : complete ? idleTicks + 1 : idleTicks;
     if (idleTicks >= IDLE_EXIT_TICKS) {
       await stopIdle();
       return;
@@ -861,7 +870,7 @@ export async function main(argv: string[]): Promise<number> {
     // A select can claim `switching` and move the watch while the reads above
     // await, before its retarget bumps `generation`; moving now would race it.
     const asked = watching;
-    const target = await targetOf(walk);
+    const target = walk ? await targetOf(walk) : undefined;
     if (switching || gen !== generation || watching !== asked || !target || shows(target)) return;
     switching = true;
     try {

@@ -1075,6 +1075,7 @@ describe('POST /api/sessions/:id/brief', () => {
 describe('GET /api/sessions', () => {
   const row: PastSession = {
     id: 'b5129c7b-1f0a-4a2e-9b3c-6d5e4f3a2b1c',
+    harness: 'claude',
     title: 'ended',
     folder: '/repo',
     resumeFrom: '/repo',

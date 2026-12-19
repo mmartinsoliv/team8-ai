@@ -178,6 +178,7 @@ export function sampleSessions(): SessionRow[] {
   return [
     {
       id: config.leadSessionId,
+      harness: 'claude',
       team: config.name,
       title: 'agents-team-console-design',
       members: config.members.length,
@@ -188,6 +189,7 @@ export function sampleSessions(): SessionRow[] {
     },
     {
       id: 'b5129c7b-a009-4de3-9a42-4664d1214f39',
+      harness: 'claude',
       title: 'session-b5129c7b',
       members: 1,
       folder: '/Users/dev/code/octo',
@@ -197,6 +199,7 @@ export function sampleSessions(): SessionRow[] {
     },
     {
       id: 'c1a2b3c4-0000-4000-8000-000000000003',
+      harness: 'claude',
       title: 'hatch api',
       members: 1,
       folder: '/Users/dev/code/hatch',

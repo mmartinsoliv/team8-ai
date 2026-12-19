@@ -1445,4 +1445,37 @@ describe('which team a console boots onto', () => {
     const port = Number(new URL(url).port);
     expect((await readRecord(home, port, { kind: 'auto' })).watching).toEqual({ kind: 'auto' });
   }, 20_000);
+
+  it('names the harness on the frame and on every row, and knows no session of one it has no adapter for', async () => {
+    const dir = await emptyHome();
+    await fs.mkdir(path.join(dir, 'projects', SLUG), { recursive: true });
+    await liveSession(dir, SOLO_SESSION);
+    const url = await boot(dir, ['--session', SOLO_SESSION], null);
+
+    const rows = await sessionsOf(url);
+    expect(rows.map((r) => [r.id, r.harness])).toEqual([[SOLO_SESSION, 'claude']]);
+    const state = await snapshot(url);
+    expect(state.harness).toBe('claude');
+    expect(state.harnesses?.map((h) => h.label)).toEqual(['claude']);
+
+    expect((await selectSession(url, `codex__${SOLO_SESSION}`)).status).toBe(404);
+    expect((await snapshot(url)).watching).toEqual({ kind: 'session', id: SOLO_SESSION });
+  }, 20_000);
+
+  it('keeps running, through the idle ticks and a SessionEnd, while it cannot read whether a session is running', async () => {
+    home = await layout();
+    await fs.rm(path.join(home, 'sessions'), { recursive: true });
+    await fs.writeFile(path.join(home, 'sessions'), 'not a folder');
+    const url = await boot(home, [], null);
+    const exited = new Promise<string>((resolve) => {
+      const timer = setTimeout(() => resolve('still running'), FOLLOW_INTERVAL_MS * (IDLE_EXIT_TICKS + 2));
+      child!.on('exit', (code) => {
+        clearTimeout(timer);
+        child = null;
+        resolve(`exited with ${code}`);
+      });
+    });
+    expect((await postHook(url, { hook_event_name: 'SessionEnd', session_id: SOLO_SESSION })).status).toBe(200);
+    expect(await exited).toBe('still running');
+  }, FOLLOW_INTERVAL_MS * (IDLE_EXIT_TICKS + 5));
 });

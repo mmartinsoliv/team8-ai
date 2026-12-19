@@ -1,4 +1,5 @@
 import type { TokenSplit } from './cost';
+import type { HarnessId, HarnessInfo } from './harness';
 
 export type AgentStatus = 'working' | 'idle' | 'plan_pending' | 'asking' | 'failed' | 'blocked' | 'departed';
 export type TaskState = 'pending' | 'in_progress' | 'completed' | 'plan_pending' | 'failed' | 'blocked';
@@ -417,6 +418,10 @@ export interface TeamState {
   switching?: boolean;
   /** What the console was asked to show; a tab rewrites its address from a session watch. */
   watching?: Watching;
+  /** Which harness runs the session on screen; absent while there is none. */
+  harness?: HarnessId;
+  /** Every registered harness, once per frame: rows name theirs by id. */
+  harnesses?: HarnessInfo[];
   build?: BuildInfo;
   /** See {@link TeamSummary.mode}: the batch's decided mode, for the trigger's badge. */
   decidedMode?: DecidedMode;
@@ -516,6 +521,8 @@ export interface TeamSummary {
 export interface SessionRow {
   /** The session uuid — what `POST /api/select-session/<id>` and `/s/<id>` take. */
   id: string;
+  /** Which harness runs it. `id` is already its key, see sessionKey. */
+  harness: HarnessId;
   /** `teams/<dir>` when this session drives a team; absent on a bare session. */
   team?: string;
   /** The sidecar name (`/branch` writes it), else the transcript's title, else `session-<8>`. */
@@ -546,6 +553,8 @@ export interface SessionRow {
  */
 export interface PastSession {
   id: string;
+  /** Which harness runs it. `id` is already its key, see sessionKey. */
+  harness: HarnessId;
   /** Custom title, else AI title, else the first prompt, else the first command, else `session-<8>`. */
   title: string;
   /** Where it last worked, as on {@link SessionRow}. */
