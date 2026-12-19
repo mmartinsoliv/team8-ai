@@ -14,11 +14,11 @@ source files.
 
 It opens the console on the session running this command:
 
-- a console already running the same or a newer build switches to this session,
-  and every open tab follows it;
+- a console already running the same or a newer build switches to this session;
+  tabs open on another session stay on it, read-only;
 - a missing console, or one running an older build, is replaced by this
   session's build, started on this session;
-- with no tab open, it opens one in the browser.
+- with no tab left on the console, it opens one in the browser.
 
 If `${CLAUDE_PLUGIN_ROOT}` or `${CLAUDE_SESSION_ID}` came through
 unsubstituted, say so rather than guessing a path or an id. If the script exits

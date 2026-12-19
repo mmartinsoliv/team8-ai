@@ -9,11 +9,13 @@ import {
   forkChainOf,
   fencedSink,
   listLive,
+  listPast,
   sessionProjectDir,
   workflowScriptOf,
   transcriptMeta,
   walkTeams,
   DEFAULT_PORT,
+  HEAD_WINDOW,
   TAIL_WINDOW,
 } from './index';
 import type { EventKind, StoredEvent, Store } from './store';
@@ -618,6 +620,110 @@ describe('listLive', () => {
   it('lists nothing on a machine with no sessions directory', async () => {
     const [teams, sessions, projects] = roots();
     expect((await listLive(teams, sessions, projects, '')).rows).toEqual([]);
+  });
+});
+
+describe('listPast', () => {
+  const CWD = '/Users/x/code/app';
+  const SLUG = '-Users-x-code-app';
+  const id = (n: number) => `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const line = (o: object) => `${JSON.stringify({ cwd: CWD, entrypoint: 'cli', ...o })}\n`;
+  const user = (content: unknown, extra: object = {}) => line({ type: 'user', message: { role: 'user', content }, ...extra });
+  const projects = () => path.join(dir, 'projects');
+  const sessions = () => path.join(dir, 'sessions');
+
+  async function transcript(n: number, body: string, minutesAgo = n): Promise<string> {
+    const file = path.join(projects(), SLUG, `${id(n)}.jsonl`);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, body);
+    const at = new Date(1_800_000_000_000 - minutesAgo * 60_000);
+    await fs.utimes(file, at, at);
+    return file;
+  }
+
+  it('names a session by its title, else its first prompt, else its first command, else its id', async () => {
+    await transcript(1, user('do the thing') + line({ type: 'custom-title', customTitle: 'renamed' }));
+    await transcript(2, user('<local-command-caveat>x</local-command-caveat>', { isMeta: true }) + user(`fix   the\nswitch ${'y'.repeat(100)}`));
+    await transcript(3, user([{ type: 'text', text: '<command-name>/usage</command-name>' }]));
+    await transcript(4, user([{ type: 'image' }]));
+
+    const rows = await listPast(projects(), sessions());
+    expect(rows.map((r) => r.id)).toEqual([id(1), id(2), id(3), id(4)]);
+    expect(rows[0].title).toBe('renamed');
+    expect(rows[1].title).toMatch(/^fix the switch y+…$/);
+    expect(rows[1].title).toHaveLength(80);
+    expect(rows[2].title).toBe('/usage');
+    expect(rows[3].title).toBe('session-aaaaaaaa');
+    expect(rows[0]).toMatchObject({ folder: CWD, resumeFrom: CWD, endedAt: 1_800_000_000_000 - 60_000 });
+    expect(rows[0]).not.toHaveProperty('subagents');
+  });
+
+  it('leaves out live sessions, sdk runs and transcripts nobody spoke in', async () => {
+    await transcript(1, user('still running'));
+    await transcript(2, user('a brief').replaceAll('"entrypoint":"cli"', '"entrypoint":"sdk-cli"'));
+    await transcript(3, line({ type: 'system' }));
+    await transcript(4, user('ended'));
+    await fs.writeFile(path.join(projects(), SLUG, 'notes.jsonl'), user('not a session'));
+    await fs.mkdir(sessions(), { recursive: true });
+    await fs.writeFile(
+      path.join(sessions(), `${process.pid}.json`),
+      JSON.stringify({ sessionId: id(1), pid: process.pid, cwd: CWD }),
+    );
+    expect((await listPast(projects(), sessions())).map((r) => r.id)).toEqual([id(4)]);
+  });
+
+  it('resumes from where the session started, read off the head when the tail has moved away', async () => {
+    let body = user('start here');
+    const moved = JSON.stringify({ type: 'assistant', cwd: '/Users/x/code/other', gitBranch: 'feat/y', pad: 'x'.repeat(300) });
+    while (Buffer.byteLength(body) < TAIL_WINDOW * 2) body += `${moved}\n`;
+    await transcript(1, body);
+    const [row] = await listPast(projects(), sessions());
+    expect(row).toMatchObject({ title: 'start here', folder: '/Users/x/code/other', resumeFrom: CWD, branch: 'feat/y' });
+  });
+
+  it('keeps a session whose only user record sits past the head window', async () => {
+    const pad = line({ type: 'assistant', pad: 'x'.repeat(300) });
+    let body = '';
+    while (Buffer.byteLength(body) < TAIL_WINDOW * 2) body += pad;
+    await transcript(1, body + user('said late'));
+    await transcript(2, body);
+    expect((await listPast(projects(), sessions())).map((r) => r.id)).toEqual([id(1)]);
+  });
+
+  it('never takes a later prompt for the first one when the first was out of reach', async () => {
+    const pad = (bytes: number) => line({ type: 'assistant', pad: 'x'.repeat(bytes) });
+    const file = await transcript(
+      1,
+      user('<command-name>/run</command-name>') + pad(HEAD_WINDOW) + user('the real first prompt') + pad(TAIL_WINDOW) + line({ type: 'system' }),
+    );
+    const titles = async () => (await listPast(projects(), sessions())).map((r) => r.title);
+    expect(await titles()).toEqual(['/run']);
+    await fs.appendFile(file, user('ok thanks'));
+    expect(await titles()).toEqual(['/run']);
+  });
+
+  it('still learns the first prompt from an append to a transcript read from its top', async () => {
+    const file = await transcript(1, user('<command-name>/run</command-name>'));
+    const titles = async () => (await listPast(projects(), sessions())).map((r) => r.title);
+    expect(await titles()).toEqual(['/run']);
+    await fs.appendFile(file, user('now a prompt'));
+    expect(await titles()).toEqual(['now a prompt']);
+  });
+
+  it('counts subagents, and drops an unreadable transcript without dropping the list', async () => {
+    await transcript(1, user('with helpers'));
+    const subagents = path.join(projects(), SLUG, id(1), 'subagents');
+    await fs.mkdir(subagents, { recursive: true });
+    await fs.writeFile(path.join(subagents, 'agent-a1.jsonl'), '');
+    await fs.mkdir(path.join(projects(), SLUG, `${id(2)}.jsonl`)); // a directory where a file should be
+    await fs.chmod(await transcript(3, user('locked')), 0o000);
+    const rows = await listPast(projects(), sessions());
+    expect(rows).toHaveLength(1);
+    expect(rows[0].subagents).toBe(1);
+  });
+
+  it('is empty when there is no projects directory', async () => {
+    expect(await listPast(path.join(dir, 'nope'), sessions())).toEqual([]);
   });
 });
 

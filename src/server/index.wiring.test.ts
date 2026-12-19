@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { promises as fs } from 'node:fs';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { constants, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -275,12 +275,38 @@ function postHook(url: string, body: unknown): Promise<Response> {
   });
 }
 
-function selectSession(url: string, sessionId: string): Promise<Response> {
+function selectSession(url: string, sessionId: string, tab?: string): Promise<Response> {
   return fetch(`${url}/api/select-session/${sessionId}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: '{}',
+    body: JSON.stringify(tab ? { tab } : {}),
   });
+}
+
+/** A browser tab: one open stream, read frame by frame. */
+async function openTab(url: string, session: string, tab: string) {
+  const abort = new AbortController();
+  const res = await fetch(`${url}/stream?session=${session}&tab=${tab}`, { signal: abort.signal });
+  const reader = res.body!.getReader();
+  const carry = { buf: '' };
+  let last = (await nextFrame(reader, carry)).state;
+  return {
+    first: last,
+    close: () => abort.abort(),
+    /** The first frame `want` accepts, or the last one seen when none comes in time. */
+    async until(want: (s: TeamState) => boolean, timeoutMs = 5000): Promise<TeamState> {
+      const deadline = Date.now() + timeoutMs;
+      while (!want(last)) {
+        const left = deadline - Date.now();
+        const next = left > 0
+          ? await Promise.race([nextFrame(reader, carry), new Promise<null>((r) => setTimeout(() => r(null), left))])
+          : null;
+        if (!next) return last;
+        last = next.state;
+      }
+      return last;
+    },
+  };
 }
 
 function selectTeam(url: string, team: string): Promise<Response> {
@@ -397,6 +423,199 @@ describe('push -> pull wiring', () => {
       } finally {
         primary.abort();
         secondary.abort();
+      }
+    },
+    20_000,
+  );
+
+  it(
+    'moves the tab that switched, and leaves the other tab on its session, read-only',
+    async () => {
+      home = await layout();
+      const url = await boot(home);
+      const one = await openTab(url, LEAD_SESSION, 'tab-one');
+      const two = await openTab(url, LEAD_SESSION, 'tab-two');
+      try {
+        expect(one.first.teamName).toBe(TEAM);
+        expect((await selectSession(url, LEAD_SESSION_B, 'tab-one')).status).toBe(200);
+
+        const moved = await one.until((s) => s.teamName === TEAM_B && s.switching === false);
+        expect(moved.teamName).toBe(TEAM_B);
+        expect(moved.readOnly).toBe(false);
+
+        const stayed = await two.until((s) => s.readOnly);
+        expect(stayed.readOnly).toBe(true);
+        expect(stayed.teamName).toBe(TEAM);
+        expect(stayed.watching).toEqual({ kind: 'session', id: LEAD_SESSION });
+      } finally {
+        one.close();
+        two.close();
+      }
+    },
+    20_000,
+  );
+
+  it(
+    'moves a read-only tab to the session the console already shows',
+    async () => {
+      home = await layout();
+      await writeLiveSidecars(home, process.cwd());
+      const url = await boot(home);
+      await sessionsOf(url);
+      const main = await openTab(url, LEAD_SESSION, 'tab-main');
+      const side = await openTab(url, LEAD_SESSION_B, 'tab-side');
+      try {
+        expect(side.first.readOnly).toBe(true);
+        // Its own row is the current one, not the main console's.
+        expect(side.first.sessions?.filter((r) => r.current).map((r) => r.id)).toEqual([LEAD_SESSION_B]);
+
+        const res = await selectSession(url, LEAD_SESSION, 'tab-side');
+        expect(await res.json()).toMatchObject({ ok: true, changed: false });
+        const moved = await side.until((s) => !s.readOnly);
+        expect(moved.readOnly).toBe(false);
+        expect(moved.teamName).toBe(TEAM);
+      } finally {
+        main.close();
+        side.close();
+      }
+    },
+    20_000,
+  );
+
+  it(
+    'moves every client a tab id names, on the main stream and off it',
+    async () => {
+      home = await layout();
+      const url = await boot(home);
+      const onMain = await openTab(url, LEAD_SESSION, 'dup');
+      const sides = [await openTab(url, LEAD_SESSION_B, 'dup'), await openTab(url, LEAD_SESSION_B, 'dup')];
+      try {
+        expect(sides.map((t) => t.first.readOnly)).toEqual([true, true]);
+        expect((await selectSession(url, LEAD_SESSION, 'dup')).status).toBe(200);
+        const moved = await Promise.all(sides.map((t) => t.until((s) => !s.readOnly)));
+        expect(moved.map((s) => [s.readOnly, s.teamName])).toEqual([[false, TEAM], [false, TEAM]]);
+      } finally {
+        for (const t of [onMain, ...sides]) t.close();
+      }
+    },
+    20_000,
+  );
+
+  it(
+    'moves a read-only tab to a third session, and leaves the tab that held the console reading its own',
+    async () => {
+      home = await layout();
+      const url = await boot(home);
+      const main = await openTab(url, LEAD_SESSION, 'tab-main');
+      const side = await openTab(url, LEAD_SESSION_B, 'tab-side');
+      try {
+        expect(side.first.readOnly).toBe(true);
+        const res = await selectSession(url, LEAD_SESSION_C, 'tab-side');
+        expect(await res.json()).toMatchObject({ ok: true, changed: true });
+
+        const moved = await side.until((s) => s.teamName === TEAM_C && s.switching === false);
+        expect([moved.teamName, moved.readOnly]).toEqual([TEAM_C, false]);
+        const stayed = await main.until((s) => s.readOnly);
+        expect([stayed.teamName, stayed.readOnly]).toEqual([TEAM, true]);
+      } finally {
+        main.close();
+        side.close();
+      }
+    },
+    20_000,
+  );
+
+  it(
+    'tells a read-only tab when a live session ends',
+    async () => {
+      home = await layout();
+      await writeLiveSidecars(home, process.cwd());
+      const url = await boot(home);
+      await sessionsOf(url);
+      const main = await openTab(url, LEAD_SESSION, 'tab-main');
+      const side = await openTab(url, LEAD_SESSION_B, 'tab-side');
+      const lists = (s: TeamState) => s.sessions?.some((r) => r.id === LEAD_SESSION_B);
+      try {
+        expect(side.first.readOnly).toBe(true);
+        expect(lists(side.first)).toBe(true);
+        await fs.rm(path.join(home, 'sessions', `${process.ppid}.json`));
+        expect(lists(await side.until((s) => !lists(s), FOLLOW_INTERVAL_MS * 3))).toBe(false);
+      } finally {
+        main.close();
+        side.close();
+      }
+    },
+    20_000,
+  );
+
+  it(
+    "answers a switch while another tab's read-only view is still being built",
+    async () => {
+      home = await layout();
+      const url = await boot(home);
+      // Opening a pipe for reading blocks until somebody writes to it, so the
+      // view of this session stays half built for as long as the test wants.
+      const slow = path.join(home, 'projects', SLUG, `${SOLO_SESSION}.jsonl`);
+      await fs.mkdir(path.join(home, 'projects', SLUG, SOLO_SESSION), { recursive: true });
+      execFileSync('mkfifo', [slow]);
+      const main = await openTab(url, LEAD_SESSION, 'tab-main');
+      const building = openTab(url, SOLO_SESSION, 'tab-side');
+      await fetch(`${url}/health`);
+
+      const answered = await Promise.race([
+        selectSession(url, LEAD_SESSION, 'tab-main').then((r) => r.status),
+        new Promise<string>((r) => setTimeout(() => r('still waiting'), 3000)),
+      ]);
+      const writer = await fs.open(slow, constants.O_RDWR | constants.O_NONBLOCK);
+      const side = await building;
+      await writer.close();
+      main.close();
+      side.close();
+      expect(answered).toBe(200);
+      expect([side.first.leadSessionId, side.first.readOnly]).toEqual([SOLO_SESSION, true]);
+    },
+    20_000,
+  );
+
+  it(
+    'marks the row of the session on screen from the first frame after a switch, and none for an ended one',
+    async () => {
+      home = await layout();
+      await writeLiveSidecars(home, process.cwd());
+      await fs.writeFile(path.join(home, 'projects', SLUG, `${SOLO_SESSION}.jsonl`), assistantLine('44444444-4444-4444-8444-444444444444', SOLO_LINE));
+      const url = await boot(home);
+      await sessionsOf(url);
+      const tab = await openTab(url, LEAD_SESSION, 'tab-one');
+      // The first frame naming the session, long before the follower lists again.
+      const markedOn = async (id: string) => {
+        expect((await selectSession(url, id, 'tab-one')).status).toBe(200);
+        const frame = await tab.until((s) => s.watching?.kind === 'session' && s.watching.id === id);
+        return frame.sessions?.filter((r) => r.current).map((r) => r.id);
+      };
+      try {
+        expect(await markedOn(LEAD_SESSION_B)).toEqual([LEAD_SESSION_B]);
+        expect(await markedOn(SOLO_SESSION)).toEqual([]);
+        expect(await markedOn(LEAD_SESSION)).toEqual([LEAD_SESSION]);
+      } finally {
+        tab.close();
+      }
+    },
+    20_000,
+  );
+
+  it(
+    'leaves the tab where it was when the session does not exist',
+    async () => {
+      home = await layout();
+      const url = await boot(home);
+      const tab = await openTab(url, LEAD_SESSION, 'tab-one');
+      try {
+        expect((await selectSession(url, 'deadbeef-0000-0000-0000-000000000000', 'tab-one')).status).toBe(404);
+        const seen = await tab.until((s) => s.teamName !== TEAM, 800);
+        expect(seen.teamName).toBe(TEAM);
+        expect(seen.readOnly).toBe(false);
+      } finally {
+        tab.close();
       }
     },
     20_000,
@@ -919,10 +1138,9 @@ describe('which team a console boots onto', () => {
     await expect(fs.stat(`${log}.owner`)).resolves.toBeTruthy();
   }, 20_000);
 
-  it('opening /s/<session> for the re-keyed team already on screen changes nothing', async () => {
+  /** A team whose config names a lead id no session carries; only a sidecar ties it to SOLO_SESSION. */
+  async function rekeyedHome(): Promise<string> {
     const dir = await emptyHome();
-    // Re-keyed: config.leadSessionId is a fresh id no session carries, and only
-    // the teammate's sidecar ties the team to the session driving it.
     await writeTeamConfig(dir, 'rekeyed-team', 'fresh-id-nobody-has', 'probe-rk');
     const subagents = path.join(dir, 'projects', SLUG, SOLO_SESSION, 'subagents');
     await fs.mkdir(subagents, { recursive: true });
@@ -944,12 +1162,127 @@ describe('which team a console boots onto', () => {
       path.join(dir, 'sessions', `${process.pid}.json`),
       JSON.stringify({ sessionId: SOLO_SESSION, pid: process.pid, cwd: process.cwd() }),
     );
+    return dir;
+  }
 
+  it('opening /s/<session> for the re-keyed team already on screen changes nothing', async () => {
+    const dir = await rekeyedHome();
     const url = await boot(dir, ['--session', SOLO_SESSION], null);
     expect(await teamOf(url)).toBe('rekeyed-team');
 
     const res = (await (await selectSession(url, SOLO_SESSION)).json()) as { changed?: boolean };
     expect(res.changed).toBe(false);
+    expect((await sessionsOf(url)).filter((r) => r.current).map((r) => r.id)).toEqual([SOLO_SESSION]);
+  }, 20_000);
+
+  it("keeps a tab on a re-keyed team's session on the main stream through a switch to it", async () => {
+    const dir = await rekeyedHome();
+    const OTHER = '7e1b2c00-9d4e-4f1b-8a77-0c2e6b5d4a32';
+    await fs.writeFile(path.join(dir, 'projects', SLUG, `${OTHER}.jsonl`), assistantLine('66666666-6666-4666-8666-666666666666', 'other'));
+    const url = await boot(dir, ['--session', OTHER], null);
+    const tab = await openTab(url, OTHER, 'tab-one');
+    try {
+      expect((await selectSession(url, SOLO_SESSION, 'tab-one')).status).toBe(200);
+      const moved = await tab.until((s) => s.teamName === 'rekeyed-team' && s.switching === false);
+      expect(moved.teamName).toBe('rekeyed-team');
+      expect(moved.readOnly).toBe(false);
+
+      // A dropped tab asks for the session id, not the config's lead id.
+      const again = await openTab(url, SOLO_SESSION, 'tab-two');
+      expect(again.first.readOnly).toBe(false);
+      again.close();
+    } finally {
+      tab.close();
+    }
+  }, 20_000);
+
+  it("hands the console to a read-only tab on a re-keyed team's session when the console moves there", async () => {
+    const dir = await rekeyedHome();
+    const OTHER = '7e1b2c00-9d4e-4f1b-8a77-0c2e6b5d4a32';
+    await fs.writeFile(path.join(dir, 'projects', SLUG, `${OTHER}.jsonl`), assistantLine('66666666-6666-4666-8666-666666666666', 'other'));
+    const url = await boot(dir, ['--session', OTHER], null);
+    const main = await openTab(url, OTHER, 'tab-main');
+    const side = await openTab(url, SOLO_SESSION, 'tab-side');
+    try {
+      expect([side.first.teamName, side.first.readOnly]).toEqual(['rekeyed-team', true]);
+      // No tab id, as /team8-ai:console asks: only the session id can match the tab.
+      expect((await selectSession(url, SOLO_SESSION)).status).toBe(200);
+      const moved = await side.until((s) => !s.readOnly);
+      expect([moved.teamName, moved.readOnly]).toEqual(['rekeyed-team', false]);
+    } finally {
+      main.close();
+      side.close();
+    }
+  }, 20_000);
+
+  it('comes back to the session it booted on with its lines, which never reach the session in between', async () => {
+    const dir = await emptyHome();
+    const OTHER = '7e1b2c00-9d4e-4f1b-8a77-0c2e6b5d4a32';
+    await fs.mkdir(path.join(dir, 'projects', SLUG), { recursive: true });
+    await liveSession(dir, SOLO_SESSION);
+    await fs.writeFile(path.join(dir, 'projects', SLUG, `${SOLO_SESSION}.jsonl`), assistantLine('44444444-4444-4444-8444-444444444444', SOLO_LINE));
+    await fs.writeFile(path.join(dir, 'projects', SLUG, `${OTHER}.jsonl`), assistantLine('66666666-6666-4666-8666-666666666666', 'the other line'));
+    const url = await boot(dir, ['--session', SOLO_SESSION], null);
+    const lines = async () => (await snapshot(url)).agents.flatMap((a) => (a.transcript ?? []).map((l) => l.text));
+    expect(await lines()).toEqual([SOLO_LINE]);
+
+    expect((await selectSession(url, OTHER)).status).toBe(200);
+    expect(await lines()).toEqual(['the other line']);
+    expect(await fs.readFile(path.join(dir, 'team8-ai', 'logs', `${OTHER}.jsonl`), 'utf8')).not.toContain(SOLO_LINE);
+
+    expect((await selectSession(url, SOLO_SESSION)).status).toBe(200);
+    expect(await lines()).toEqual([SOLO_LINE]);
+  }, 20_000);
+
+  it('keeps what the booted session said and what its hooks reported when it forms a team, and its lines when the team is gone', async () => {
+    const dir = await emptyHome();
+    const team = 'session-8f2a1c00';
+    await fs.mkdir(path.join(dir, 'projects', SLUG), { recursive: true });
+    await liveSession(dir, SOLO_SESSION);
+    await fs.writeFile(path.join(dir, 'projects', SLUG, `${SOLO_SESSION}.jsonl`), assistantLine('44444444-4444-4444-8444-444444444444', SOLO_LINE));
+    const url = await boot(dir, ['--session', SOLO_SESSION], null);
+    // Only a hook carries this: no file could bring it back.
+    expect((await postBranch(url, 'from-the-hook')).status).toBe(200);
+    const lines = async () => (await snapshot(url)).agents.flatMap((a) => (a.transcript ?? []).map((l) => l.text));
+
+    await writeTeamConfig(dir, team, SOLO_SESSION, 'probe-new');
+    expect(await waitForTeamNamed(url, team, FOLLOW_INTERVAL_MS * 3)).toBe(team);
+    expect(await lines()).toEqual([SOLO_LINE]);
+    expect((await snapshot(url)).branch).toBe('from-the-hook');
+
+    await fs.rm(path.join(dir, 'teams', team), { recursive: true });
+    expect(await waitForTeamNamed(url, '', FOLLOW_INTERVAL_MS * 3)).toBe('');
+    // The name goes blank as the move starts; its sweep lands a moment later.
+    await expect.poll(lines, { timeout: 3000 }).toEqual([SOLO_LINE]);
+  }, 20_000);
+
+  it.each([
+    ['its own', SOLO_SESSION],
+    ['its re-keyed', 'fresh-id-nobody-has'],
+  ])("keeps the booted session's open card and branch when %s team is selected by name", async (_, leadSessionId) => {
+    const dir = await rekeyedHome();
+    const team = 'rekeyed-team';
+    // Not formed yet: the sidecar is there, the team's directory is not.
+    await fs.rm(path.join(dir, 'teams', team), { recursive: true });
+    const url = await boot(dir, ['--session', SOLO_SESSION], null);
+    const held = new AbortController();
+    try {
+      expect((await postBranch(url, 'from-the-hook')).status).toBe(200);
+      void fetch(`${url}/hook`, {
+        method: 'POST',
+        signal: held.signal,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: SOLO_SESSION, tool_name: 'Bash', tool_input: { command: 'ls' } }),
+      }).catch(() => {});
+      await expect.poll(async () => (await snapshot(url)).needsYou.length).toBe(1);
+
+      await writeTeamConfig(dir, team, leadSessionId, 'probe-rk');
+      expect((await selectTeam(url, team)).status).toBe(200);
+      const after = await snapshot(url);
+      expect([after.teamName, after.branch, after.needsYou.length]).toEqual([team, 'from-the-hook', 1]);
+    } finally {
+      held.abort();
+    }
   }, 20_000);
 
   it('a watched session follows its lead-only team to the re-keyed one', async () => {

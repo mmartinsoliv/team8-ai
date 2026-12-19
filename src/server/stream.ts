@@ -5,13 +5,20 @@ import { logError } from './log';
 export const COALESCE_MS = 250;
 const HEARTBEAT_MS = 15_000;
 
+/** Who is on the other end: the session a `/s/<id>` tab asked for, and the id the tab gave itself. */
+export interface StreamClient {
+  session?: string;
+  tab?: string;
+}
+
 export interface StreamHub {
-  /** `tag` is the session a `/s/<id>` tab asked for; a bare tab has none. */
-  subscribe(res: ServerResponse, tag?: string): void;
+  subscribe(res: ServerResponse, who?: StreamClient): void;
   /** Hands back the clients `keep` refuses, still open, for another hub to adopt. */
-  release(keep: (tag: string | undefined) => boolean): { res: ServerResponse; tag?: string }[];
+  release(keep: (who: StreamClient) => boolean): { res: ServerResponse; who: StreamClient }[];
   /** Takes over a client whose headers another hub already sent. */
-  adopt(res: ServerResponse, tag?: string): void;
+  adopt(res: ServerResponse, who?: StreamClient): void;
+  /** Points every client of the tab at another session. False when the tab is not on this hub. */
+  retag(tab: string, session: string): boolean;
   publish(): void;
   close(): void;
   readonly clients: number;
@@ -22,7 +29,7 @@ function frame(event: string, state: TeamState): string {
 }
 
 export function createStream(snapshot: () => TeamState, coalesceMs = COALESCE_MS): StreamHub {
-  const clients = new Map<ServerResponse, string | undefined>();
+  const clients = new Map<ServerResponse, StreamClient>();
   let timer: NodeJS.Timeout | null = null;
   let lastFlush = 0;
   let closed = false;
@@ -45,11 +52,14 @@ export function createStream(snapshot: () => TeamState, coalesceMs = COALESCE_MS
   heartbeat.unref?.();
 
   return {
-    subscribe(res, tag) {
+    subscribe(res, who = {}) {
       if (closed) {
         res.end();
         return;
       }
+      // The tab hung up while its stream was being built. Its 'close' has
+      // already fired, so nothing would ever take it off this hub.
+      if (res.destroyed) return;
       // Build the first frame BEFORE the headers go out. A throw from
       // snapshot() after writeHead leaves the caller's error path unable to
       // answer at all, and the browser holding an open, silent SSE socket.
@@ -61,25 +71,36 @@ export function createStream(snapshot: () => TeamState, coalesceMs = COALESCE_MS
         'x-accel-buffering': 'no',
       });
       res.write(first);
-      clients.set(res, tag);
+      clients.set(res, who);
       res.on('close', () => clients.delete(res));
     },
 
     release(keep) {
-      const out: { res: ServerResponse; tag?: string }[] = [];
-      for (const [res, tag] of clients) {
-        if (keep(tag)) continue;
+      const out: { res: ServerResponse; who: StreamClient }[] = [];
+      for (const [res, who] of clients) {
+        if (keep(who)) continue;
         clients.delete(res);
-        out.push({ res, tag });
+        out.push({ res, who });
       }
       return out;
     },
 
-    adopt(res, tag) {
+    retag(tab, session) {
+      let found = false;
+      for (const [res, who] of clients) {
+        if (who.tab !== tab) continue;
+        clients.set(res, { ...who, session });
+        found = true;
+      }
+      return found;
+    },
+
+    adopt(res, who = {}) {
       if (closed) {
         res.end();
         return;
       }
+      if (res.destroyed) return;
       try {
         res.write(frame('snapshot', snapshot()));
       } catch (err) {
@@ -87,7 +108,7 @@ export function createStream(snapshot: () => TeamState, coalesceMs = COALESCE_MS
         res.end();
         return;
       }
-      clients.set(res, tag);
+      clients.set(res, who);
       res.on('close', () => clients.delete(res));
     },
 

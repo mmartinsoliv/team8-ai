@@ -25,7 +25,7 @@ import { isPidAlive, recycledSpares } from './lifecycle';
 import { logError, logInfo } from './log';
 import { runMeasure } from './measure/cli';
 import type { TeamConfig } from '../shared/roster';
-import type { DecidedMode, SessionRow, TeamSummary, TeamState, Watching } from '../shared/domain';
+import type { DecidedMode, PastSession, SessionRow, TeamSummary, TeamState, Watching } from '../shared/domain';
 
 const execFileAsync = promisify(execFile);
 
@@ -270,6 +270,12 @@ interface TranscriptFacts {
   mode?: DecidedMode;
   cwd?: string;
   lastCwd?: string;
+  /** What {@link firstAsk} found. */
+  prompt?: string;
+  command?: string;
+  spoke?: boolean;
+  /** Read from its first byte, so a prompt found in an append is the first one. */
+  fromTop?: boolean;
 }
 const transcriptFacts = new Map<string, { offset: number; facts: TranscriptFacts }>();
 
@@ -363,6 +369,43 @@ function lastDecidedMode(buf: Buffer): DecidedMode | undefined {
   return undefined;
 }
 
+const PROMPT_LENGTH = 80;
+
+/**
+ * What the operator first asked, for a session nothing ever titled, the way
+ * /resume names it. Claude Code's own wrappers (`<command-name>`, caveats) all
+ * open with a tag, so those are not prompts; the first command is kept for a
+ * session that was only ever commands. `spoke` is the marker alone, so one
+ * record too big for the window still counts as somebody having spoken.
+ */
+function firstAsk(buf: Buffer): { prompt?: string; command?: string; spoke: boolean } {
+  const marker = '"type":"user"';
+  let command: string | undefined;
+  let spoke = false;
+  for (const line of buf.toString('utf8').split('\n')) {
+    if (!line.includes(marker)) continue;
+    spoke = true;
+    let record: { type?: unknown; isMeta?: unknown; toolUseResult?: unknown; message?: { content?: unknown } };
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (record.type !== 'user' || record.isMeta || record.toolUseResult !== undefined) continue;
+    const content = record.message?.content;
+    const text = Array.isArray(content)
+      ? (content as { type?: unknown; text?: unknown }[]).find((b) => b?.type === 'text')?.text
+      : content;
+    if (typeof text !== 'string' || text.trim() === '') continue;
+    if (!text.trimStart().startsWith('<')) {
+      const flat = text.replace(/\s+/g, ' ').trim();
+      return { prompt: flat.length > PROMPT_LENGTH ? `${flat.slice(0, PROMPT_LENGTH - 1)}…` : flat, command, spoke };
+    }
+    command ??= /<command-name>([^<]+)</.exec(text)?.[1].trim();
+  }
+  return { command, spoke };
+}
+
 /** First read of a transcript: this much from the end, plus HEAD_WINDOW from the start. */
 export const TAIL_WINDOW = 256 * 1024;
 /** `entrypoint` sits on the first record, so the head is read once, separately. */
@@ -377,6 +420,9 @@ export async function transcriptMeta(
   mode?: DecidedMode;
   cwd?: string;
   lastCwd?: string;
+  prompt?: string;
+  command?: string;
+  spoke?: boolean;
 }> {
   let size: number;
   try {
@@ -391,6 +437,15 @@ export async function transcriptMeta(
   // not seen, and the row falls back to the sidecar name or the session id.
   let offset = first ? Math.max(0, size - TAIL_WINDOW) : known.offset;
   const facts: TranscriptFacts = first ? {} : { ...known.facts };
+  // Once a prompt is found nothing later can change it, so a live session's
+  // appends are never searched again.
+  const learnAsk = (buf: Buffer) => {
+    if (facts.prompt) return;
+    const ask = firstAsk(buf);
+    facts.prompt = ask.prompt;
+    facts.command ??= ask.command;
+    facts.spoke = facts.spoke || ask.spoke;
+  };
   if (size > offset) {
     const handle = await fs.open(file, 'r');
     try {
@@ -399,6 +454,10 @@ export async function transcriptMeta(
         const head = Buffer.alloc(Math.min(HEAD_WINDOW, size));
         await handle.read(head, 0, head.length, 0);
         facts.entrypoint = firstEntrypoint(head);
+        learnAsk(head);
+        // The tail of a session that moved never names the folder it is filed
+        // under; its first records do. A newer match below still wins.
+        facts.cwd = lastCwds(head, path.basename(path.dirname(file))).filedUnder;
       }
       let read = Buffer.alloc(size - offset);
       await handle.read(read, 0, read.length, offset);
@@ -410,6 +469,11 @@ export async function transcriptMeta(
       }
       // Whole lines only: a record being written right now is read next time.
       const whole = read.subarray(0, read.lastIndexOf(0x0a) + 1);
+      if (first) facts.fromTop = offset === 0;
+      // Past a gap nobody read, the next prompt is a later one, not the first.
+      if (facts.fromTop) learnAsk(whole);
+      // The only user record can sit past the head of a big file.
+      facts.spoke = facts.spoke || whole.includes('"type":"user"');
       facts.customTitle = lastRecordField(whole, 'custom-title', 'customTitle') ?? facts.customTitle;
       facts.aiTitle = lastRecordField(whole, 'ai-title', 'aiTitle') ?? facts.aiTitle;
       const foundBranch = lastBranch(whole);
@@ -433,6 +497,9 @@ export async function transcriptMeta(
     mode: facts.mode,
     cwd: facts.cwd,
     lastCwd: facts.lastCwd,
+    prompt: facts.prompt,
+    command: facts.command,
+    spoke: facts.spoke,
   };
 }
 
@@ -899,6 +966,57 @@ export async function listLive(
   return { rows, walk };
 }
 
+const TRANSCRIPT_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
+
+/**
+ * Every session on the machine whose process is gone, newest first, for
+ * `/sessions`. Asked for by a page, never by the follower: it stats every
+ * transcript there is. Their facts are remembered by `transcriptMeta`, so only
+ * the first call reads them.
+ */
+export async function listPast(projectsRoot: string, sessionsRoot: string): Promise<PastSession[]> {
+  const { live } = await readSessions(sessionsRoot);
+  const entriesOf = async (dir: string): Promise<string[]> => {
+    try {
+      return await fs.readdir(dir);
+    } catch {
+      return [];
+    }
+  };
+  const rows: PastSession[] = [];
+  for (const slug of await entriesOf(projectsRoot)) {
+    for (const entry of await entriesOf(path.join(projectsRoot, slug))) {
+      const id = TRANSCRIPT_FILE.exec(entry)?.[1];
+      if (!id || live.has(id)) continue;
+      const file = path.join(projectsRoot, slug, entry);
+      try {
+        const st = await fs.stat(file);
+        if (!st.isFile()) continue;
+        const meta = await transcriptMeta(file);
+        const folder = meta.lastCwd ?? meta.cwd;
+        // `claude -p` and SDK runs are left out by /resume too, and a window
+        // opened and closed without a word has nothing to go back to.
+        if (meta.entrypoint === 'sdk-cli' || !meta.spoke || !folder) continue;
+        const subagents = await subagentCountOf(path.join(projectsRoot, slug, id));
+        rows.push({
+          id,
+          title: meta.title ?? meta.prompt ?? meta.command ?? `session-${id.slice(0, 8)}`,
+          folder,
+          resumeFrom: meta.cwd ?? folder,
+          endedAt: st.mtimeMs,
+          ...(meta.branch ? { branch: meta.branch } : {}),
+          ...(meta.mode ? { mode: meta.mode } : {}),
+          ...(subagents > 0 ? { subagents } : {}),
+        });
+      } catch (err) {
+        // Deleted or locked under us: one row less, never an empty page.
+        logError(`list ${id}`, err);
+      }
+    }
+  }
+  return rows.sort((a, b) => b.endedAt - a.endedAt);
+}
+
 /** One read of `teams/` and the sidecars, shared by the listing and the follower's targeting. */
 interface TeamWalk {
   sessions: SessionFacts;
@@ -1156,6 +1274,14 @@ export function fencedSink(live: Store, generation: number, current: () => numbe
   };
 }
 
+/**
+ * The rows with `current` on the one a frame is about: the session itself, or
+ * the team it drives, whose re-keyed config can name another lead. Decided as
+ * the frame is built, because the listing's own flag is as old as its last tick.
+ */
+const markCurrent = (rows: SessionRow[], session: string, team: string): SessionRow[] =>
+  rows.map((r) => ({ ...r, current: r.id === session || (team !== '' && r.team === team) }));
+
 export async function main(argv: string[]): Promise<number> {
   const cli = parseArgs(argv);
 
@@ -1278,7 +1404,7 @@ export async function main(argv: string[]): Promise<number> {
       mode: modeOf(team.agents.length, workflows),
       decidedMode: leadFacts.mode,
       ...(liveRows
-        ? { sessions: liveRows.map((r) => (foreign.some((p) => p.session === r.id) ? { ...r, needsYou: true as const } : r)) }
+        ? { sessions: markCurrent(liveRows, currentSession, currentTeam).map((r) => (foreign.some((p) => p.session === r.id) ? { ...r, needsYou: true as const } : r)) }
         : {}),
       switching,
       leadReachable: leadSessionId !== undefined && outbox.reachable(leadSessionId),
@@ -1412,9 +1538,13 @@ export async function main(argv: string[]): Promise<number> {
         mode: modeOf(state.agents.length, workflows),
         workflows,
         build,
-        watching,
+        // Its own session, not the main console's: the tab writes its URL and
+        // marks its picker row from these.
+        watching: { kind: 'session', id: sessionId },
         leadReachable: false,
-        ...(liveRows ? { sessions: liveRows } : {}),
+        ...(liveRows
+          ? { sessions: markCurrent(liveRows, sessionId, team?.name ?? '') }
+          : {}),
       };
     };
     const secHub = createStream(snapshot);
@@ -1454,7 +1584,11 @@ export async function main(argv: string[]): Promise<number> {
     }
     return pending;
   };
-  const showing = (sessionId: string): boolean => sessionId === leadSessionId || sessionId === currentSession;
+  const showing = (sessionId: string): boolean =>
+    sessionId === leadSessionId ||
+    sessionId === currentSession ||
+    // A re-keyed team's config names a lead id no tab ever asks for.
+    (watching.kind === 'session' && watching.id === sessionId);
   const streamFor = async (sessionId: string): Promise<StreamHub | null> => {
     if (showing(sessionId)) return hub;
     // The first tab takes the console; the ones after it read along.
@@ -1466,26 +1600,44 @@ export async function main(argv: string[]): Promise<number> {
     return (await secondaryFor(sessionId))?.hub ?? null;
   };
   /**
-   * After the console moved to `target`: the tabs that asked for another
-   * session leave the main hub for a secondary of their own, and the tabs
-   * that were reading `target` as a secondary join the main hub, controls and
-   * all. Clients are handed over on their open sockets, so no tab reconnects
-   * and none can race the move by asking for the console back.
+   * Puts the tab that asked for `sessionId` on the main hub, wherever it was
+   * reading from. Every client under its id, not the first: a tab that
+   * reconnected can still have its old socket beside the new one. A view still
+   * being built has no clients yet, and waiting for it would hold the switch.
    */
-  const rehome = async (target: string): Promise<void> => {
-    const strays = hub.release((tag) => tag === undefined || tag === target);
-    const promoted = secondaries.get(target);
-    if (promoted) {
-      secondaries.delete(target);
-      const sec = await promoted.catch(() => null);
-      if (sec) {
-        for (const { res, tag } of sec.hub.release(() => false)) hub.adopt(res, tag);
-        sec.close();
-      }
+  const claimTab = async (tab: string, sessionId: string): Promise<void> => {
+    hub.retag(tab, sessionId);
+    for (const pending of [...secondaries.values()]) {
+      // `pending` itself goes first: anything chained on it settles later and loses.
+      const sec = await Promise.race([pending, null]).catch(() => null);
+      for (const { res } of sec?.hub.release((who) => who.tab !== tab) ?? []) hub.adopt(res, { session: sessionId, tab });
     }
-    for (const { res, tag } of strays) {
-      const sec = tag === undefined ? null : await secondaryFor(tag).catch(() => null);
-      if (sec) sec.hub.adopt(res, tag);
+  };
+  /**
+   * After the console moved to `target`: the tab that asked comes along, the
+   * tabs on another session leave the main hub for a secondary of their own,
+   * and the tabs that were reading `target` as a secondary join the main hub,
+   * controls and all. Clients are handed over on their open sockets, so no tab
+   * reconnects and none can race the move by asking for the console back.
+   * `asked` is the id the operator picked, which for a re-keyed team is not the
+   * lead id its config carries.
+   */
+  const rehome = async (target: string, asked = target, tab?: string): Promise<void> => {
+    // First, or the tab that asked is released with the ones that did not.
+    if (tab) await claimTab(tab, asked);
+    const strays = hub.release((who) => who.session === undefined || who.session === target || who.session === asked);
+    for (const id of new Set([target, asked])) {
+      const promoted = secondaries.get(id);
+      if (!promoted) continue;
+      secondaries.delete(id);
+      const sec = await promoted.catch(() => null);
+      if (!sec) continue;
+      for (const { res, who } of sec.hub.release(() => false)) hub.adopt(res, who);
+      sec.close();
+    }
+    for (const { res, who } of strays) {
+      const sec = who.session === undefined ? null : await secondaryFor(who.session).catch(() => null);
+      if (sec) sec.hub.adopt(res, who);
       else res.end();
     }
   };
@@ -1509,6 +1661,26 @@ export async function main(argv: string[]): Promise<number> {
   };
 
   /**
+   * Stops the ingest on screen and keeps what it leaves under its own target.
+   *
+   * A console booted on a session logs to a scratch file, and the store hands a
+   * scratch file's events to whatever it is pointed at next. That is right only
+   * when the session is moving to the team it formed (`asked` is still its id).
+   * For any other target the events are filed under the session first, or they
+   * would show up in the target's log and be missing on the way back.
+   */
+  const leaveTarget = (asked?: string): void => {
+    const carry = ingest.close();
+    if (currentSession !== '' && asked === currentSession) {
+      // Its events go with it, so the offsets into them are no use to a return.
+      carryByTarget.delete(currentSession);
+      return;
+    }
+    if (currentSession !== '') store.setTeam(currentSession);
+    carryByTarget.set(currentTeam || currentSession, carry);
+  };
+
+  /**
    * Only the ingest is rebuilt. The store is RE-POINTED: setTeam already clears
    * the events, loads the target team's log and hands the owner stamp over,
    * while reopening it would orphan the hub's snapshot closure, `live`, and the
@@ -1516,12 +1688,12 @@ export async function main(argv: string[]): Promise<number> {
    * ingest: its mtime marks alone would make the new team's config.json look
    * already-seen, and the sweep would skip it forever.
    */
-  const retarget = async (team: string, lead: string): Promise<void> => {
+  const retarget = async (team: string, lead: string, asked?: string, tab?: string): Promise<void> => {
     // Tells the picker a switch is loading, so it shuts instead of offering a
     // pick the select route would refuse.
     hub.publish();
     const gen = ++generation;
-    carryByTarget.set(currentTeam || currentSession, ingest.close());
+    leaveTarget(asked);
     store.setTeam(team);
     leadSessionId = lead;
     currentTeam = team;
@@ -1536,8 +1708,16 @@ export async function main(argv: string[]): Promise<number> {
     // — which is also what http.ts's team() reads, so a control request racing
     // that window would throw inside sendToInbox's name guard.
     await ingest.sweep();
-    await rehome(lead);
+    await rehome(lead, asked, tab);
     hub.publish();
+  };
+
+  /** Whether `team` is the one `session` drives; a re-keyed team's config names another lead. */
+  const formedBy = async (team: string, lead: string, session: string): Promise<boolean> => {
+    if (session === '') return false;
+    if (lead === session) return true;
+    const walk = await walkTeams(teamsRoot, sessionsRoot, session, projectsRoot);
+    return teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, session))?.name === team;
   };
 
   const selectTeam = async (team: string): Promise<SelectTeamOutcome> => {
@@ -1573,7 +1753,8 @@ export async function main(argv: string[]): Promise<number> {
           message: `teams/${team}/config.json is missing or unreadable`,
         };
       }
-      await retarget(team, typeof config.leadSessionId === 'string' ? config.leadSessionId : '');
+      const lead = typeof config.leadSessionId === 'string' ? config.leadSessionId : '';
+      await retarget(team, lead, (await formedBy(team, lead, currentSession)) ? currentSession : undefined);
       watch({ kind: 'team', name: team });
       return { ok: true, changed: true };
     } finally {
@@ -1592,10 +1773,10 @@ export async function main(argv: string[]): Promise<number> {
    * already gets. `currentTeam` stays empty — there is no team to highlight in
    * the picker.
    */
-  const retargetSession = async (sessionId: string): Promise<void> => {
+  const retargetSession = async (sessionId: string, tab?: string): Promise<void> => {
     hub.publish();
     const gen = ++generation;
-    carryByTarget.set(currentTeam || currentSession, ingest.close());
+    leaveTarget();
     store.setTeam(sessionId);
     leadSessionId = sessionId;
     currentTeam = '';
@@ -1606,7 +1787,7 @@ export async function main(argv: string[]): Promise<number> {
     // Not left to the follower's next tick: the header would name the session
     // by its id for up to FOLLOW_INTERVAL_MS after every switch.
     leadFacts = await leadFactsOf(sessionId);
-    await rehome(sessionId);
+    await rehome(sessionId, sessionId, tab);
     hub.publish();
   };
 
@@ -1628,10 +1809,10 @@ export async function main(argv: string[]): Promise<number> {
   const shows = (target: Target): boolean =>
     'team' in target ? target.team === currentTeam : currentTeam === '' && target.session === currentSession;
 
-  const moveTo = (target: Target): Promise<void> =>
-    'team' in target ? retarget(target.team, target.lead) : retargetSession(target.session);
+  const moveTo = (target: Target, asked?: string, tab?: string): Promise<void> =>
+    'team' in target ? retarget(target.team, target.lead, asked, tab) : retargetSession(target.session, tab);
 
-  const selectSession = async (sessionId: string): Promise<SelectTeamOutcome> => {
+  const selectSession = async (sessionId: string, tab?: string): Promise<SelectTeamOutcome> => {
     if (switching) {
       return {
         ok: false,
@@ -1648,9 +1829,13 @@ export async function main(argv: string[]): Promise<number> {
       }
       watch({ kind: 'session', id: sessionId });
       const target: Target = team ? { team: team.name, lead: team.leadSessionId || sessionId } : { session: sessionId };
-      // Rebuilding what is already on screen would blank it for a whole sweep.
-      if (shows(target)) return { ok: true, changed: false };
-      await moveTo(target);
+      // Rebuilding what is already on screen would blank it for a whole sweep,
+      // but the tab that asked may still be reading another session.
+      if (shows(target)) {
+        if (tab) await claimTab(tab, sessionId);
+        return { ok: true, changed: false };
+      }
+      await moveTo(target, sessionId, tab);
       return { ok: true, changed: true };
     } finally {
       switching = false;
@@ -1721,6 +1906,7 @@ export async function main(argv: string[]): Promise<number> {
     },
     selectTeam,
     selectSession,
+    listPast: () => listPast(projectsRoot, sessionsRoot),
     streamFor,
     generateBrief: async (sessionId: string) => {
       const state = publish();
@@ -1785,6 +1971,8 @@ export async function main(argv: string[]): Promise<number> {
       liveRows = rows;
       liveRowsJson = json;
       hub.publish();
+      // The read-only tabs draw the same rows.
+      for (const pending of secondaries.values()) void pending.then((sec) => sec?.hub.publish(), () => {});
     }
 
     // A select can claim `switching` and move the watch while the reads above
@@ -1795,7 +1983,7 @@ export async function main(argv: string[]): Promise<number> {
     switching = true;
     try {
       logInfo(`following ${'team' in target ? target.team : target.session}`);
-      await moveTo(target);
+      await moveTo(target, asked.kind === 'session' ? asked.id : undefined);
     } catch (err) {
       logError('follow', err);
     } finally {

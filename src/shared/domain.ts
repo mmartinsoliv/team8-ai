@@ -541,6 +541,26 @@ export interface SessionRow {
 }
 
 /**
+ * A session whose process is gone, read off its transcript for `/sessions`.
+ * Fetched from `GET /api/sessions`, never carried on the frame.
+ */
+export interface PastSession {
+  id: string;
+  /** Custom title, else AI title, else the first prompt, else the first command, else `session-<8>`. */
+  title: string;
+  /** Where it last worked, as on {@link SessionRow}. */
+  folder: string;
+  /** Where it started: `claude --resume` looks a session up by this folder. */
+  resumeFrom: string;
+  branch?: string;
+  mode?: DecidedMode;
+  /** Absent, never zero. */
+  subagents?: number;
+  /** The transcript's last write, in ms. */
+  endedAt: number;
+}
+
+/**
  * Which shell the browser draws. A dynamic workflow is not a team — its agents
  * never enter `members[]` — so the two are separate modes over one connection
  * rather than one screen that tries to be both.

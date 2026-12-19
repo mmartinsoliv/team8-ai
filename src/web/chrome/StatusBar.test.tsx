@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import '@testing-library/jest-dom/vitest';
 import { FIXTURE_NOW, sampleTeamState } from '../test/state-fixture';
 import { MOVIE_THEMES } from '../../shared/cast';
 import { buildCast } from '../../shared/cast';
@@ -112,6 +113,10 @@ it('renders the mark and the team name, the wordmark itself heard not seen', () 
   expect(screen.getByTestId('bar-wordmark').style.color).toBe('var(--color-accent)');
   expect(screen.getByTestId('logo-mark')).toBeTruthy();
   expect(screen.getByText('session-98b0b4a7')).toBeTruthy();
+  // The mark is the way to the page with every session, and its own name must
+  // not leak into the trigger's.
+  expect(screen.getByRole('button', { name: 'all sessions' })).toBe(screen.getByTestId('bar-wordmark'));
+  expect(screen.getByTestId('team-trigger')).toHaveAccessibleName('team8-ai session-98b0b4a7');
   // The wordmark is the same word in every shell now, so the badge beside it is
   // what says which of the four this is (canvas 4a).
   expect(screen.getByTestId('team-mode').textContent).toBe('teammates');

@@ -7,7 +7,7 @@ import type { Outbox } from './control/outbox';
 import type { HookHandlers } from './ingest/hooks';
 import type { StreamHub } from './stream';
 import { sendToInbox } from './control/mailbox';
-import type { Brief, TeamState, TranscriptLine } from '../shared/domain';
+import type { Brief, PastSession, TeamState, TranscriptLine } from '../shared/domain';
 import { PLUGIN_DIR } from './lifecycle';
 
 // Who the operator is when they speak through the console. Not a team member,
@@ -131,7 +131,9 @@ export interface HttpDeps {
   /** Re-points the console at another team; the SSE frame carries the result. */
   selectTeam?: (name: string) => Promise<SelectTeamOutcome>;
   /** Same, at a lone session that never formed a team. */
-  selectSession?: (sessionId: string) => Promise<SelectTeamOutcome>;
+  selectSession?: (sessionId: string, tab?: string) => Promise<SelectTeamOutcome>;
+  /** Every ended session on the machine, newest first, for the `/sessions` page. */
+  listPast?: () => Promise<PastSession[]>;
   /**
    * The stream for a tab on `/s/<id>`: the console's own when that session is
    * on screen or no other tab holds the console, else a read-only one of its
@@ -178,6 +180,10 @@ function decodeSegment(raw: string): string | null {
   }
   return SAFE_SEGMENT.test(decoded) ? decoded : null;
 }
+
+/** The id a tab gave itself. Anything else is no id at all, never an error. */
+const tabId = (raw: unknown): string | undefined =>
+  typeof raw === 'string' && SAFE_SEGMENT.test(raw) ? raw : undefined;
 
 // The server binds 127.0.0.1, but that does not protect it from a browser the
 // user is also running: a page on any origin can POST to it, and a DNS name
@@ -285,7 +291,8 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
             json(res, 404, { error: 'not found', message: `no session ${session}` });
             return;
           }
-          target.subscribe(res, session ?? undefined);
+          const tab = tabId(url.searchParams.get('tab'));
+          target.subscribe(res, { ...(session ? { session } : {}), ...(tab ? { tab } : {}) });
           return;
         }
 
@@ -408,6 +415,11 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
           return;
         }
 
+        if (method === 'GET' && route === '/api/sessions' && deps.listPast) {
+          json(res, 200, { sessions: await deps.listPast() });
+          return;
+        }
+
         // Every other non-API GET is the built web bundle — `/` and any
         // client-side route the SPA owns (e.g. a deep-linked `?view=...`).
         if (method === 'GET' && !route.startsWith('/api/')) {
@@ -427,11 +439,16 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
         // to preserve.
         const selectMatch = TEAM_SELECT_ROUTE.exec(route);
         const sessionMatch = SESSION_SELECT_ROUTE.exec(route);
+        const selectSession = deps.selectSession;
         const select =
           selectMatch && deps.selectTeam
             ? { raw: selectMatch[1], key: 'team', run: deps.selectTeam }
-            : sessionMatch && deps.selectSession
-              ? { raw: sessionMatch[1], key: 'session', run: deps.selectSession }
+            : sessionMatch && selectSession
+              ? {
+                  raw: sessionMatch[1],
+                  key: 'session',
+                  run: async (id: string) => selectSession(id, tabId((await readBody(req)).tab)),
+                }
               : null;
         if (select) {
           const name = decodeSegment(select.raw);
