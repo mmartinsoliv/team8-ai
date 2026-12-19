@@ -1,5 +1,6 @@
 import type { TokenSplit } from './cost';
 import type { HarnessId, HarnessInfo } from './harness';
+import type { SessionMode } from './session-mode';
 
 export type AgentStatus = 'working' | 'idle' | 'plan_pending' | 'asking' | 'failed' | 'blocked' | 'departed';
 export type TaskState = 'pending' | 'in_progress' | 'completed' | 'plan_pending' | 'failed' | 'blocked';
@@ -423,8 +424,10 @@ export interface TeamState {
   /** Every registered harness, once per frame: rows name theirs by id. */
   harnesses?: HarnessInfo[];
   build?: BuildInfo;
-  /** See {@link TeamSummary.mode}: the batch's decided mode, for the trigger's badge. */
-  decidedMode?: DecidedMode;
+  /** The highest mode the session on screen has reached; absent while there is none. Not `mode`, which picks the screen. */
+  observedMode?: SessionMode;
+  /** See {@link SessionRow.plannedMode}. */
+  plannedMode?: DecidedMode;
   /**
    * Every live session on the machine, for the picker. Stamped on at the
    * publish boundary from the follower's last `listLive`; absent only on a
@@ -472,12 +475,10 @@ export interface TeamSummary {
   // live = process alive and mid-turn (sidecar status "busy"); idle = alive
   // but parked at its prompt; done = the lead is not running.
   state: 'live' | 'idle' | 'done';
-  /**
-   * The mode `team8-ai:tasks` decided for this session's batch, read off the run
-   * log the lead wrote. Absent until a batch decides one: the row's pill then
-   * comes from evidence (a roster, a subagent tree, a run) or is left blank.
-   */
-  mode?: DecidedMode;
+  /** The highest mode it has reached, see observedModeOf. */
+  observedMode: SessionMode;
+  /** The mode `team8-ai:tasks` decided for its batch, when one did. Drawn only when it differs. */
+  plannedMode?: DecidedMode;
   /**
    * The newest dynamic-workflow run in this session, when there is one.
    *
@@ -536,8 +537,10 @@ export interface SessionRow {
   busy: boolean;
   /** The row for the session on screen. */
   current: boolean;
-  /** See {@link TeamSummary.mode}. */
-  mode?: DecidedMode;
+  /** The highest mode it has reached, see observedModeOf. */
+  observedMode: SessionMode;
+  /** The mode `team8-ai:tasks` decided for its batch, when one did. Drawn only when it differs. */
+  plannedMode?: DecidedMode;
   workflow?: { runId: string; name?: string; live: boolean };
   /** Absent, never zero. */
   subagents?: number;
@@ -562,7 +565,10 @@ export interface PastSession {
   /** Where it started: `claude --resume` looks a session up by this folder. */
   resumeFrom: string;
   branch?: string;
-  mode?: DecidedMode;
+  /** The highest mode it has reached, see observedModeOf. */
+  observedMode: SessionMode;
+  /** The mode `team8-ai:tasks` decided for its batch, when one did. Drawn only when it differs. */
+  plannedMode?: DecidedMode;
   /** Absent, never zero. */
   subagents?: number;
   /** The transcript's last write, in ms. */

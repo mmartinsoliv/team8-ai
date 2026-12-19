@@ -23,14 +23,15 @@ import { logError, logInfo } from './log';
 import { runMeasure } from './measure/cli';
 import type { TeamConfig } from '../shared/roster';
 import {
-  discoverTeam, forkChainOf, readSessions, sessionProjectDir, walkTeams, workflowScriptOf,
+  discoverTeam, forkChainOf, modeOfSession, readSessions, sessionProjectDir, walkTeams, workflowScriptOf,
   type TeamWalk,
 } from './harness/claude/discovery';
 import { createClaudeHarness } from './harness/claude';
 import { transcriptMeta } from './harness/claude/transcript-meta';
 import { createRegistry, markCurrent } from './harness/registry';
 import { parseSessionKey } from '../shared/harness';
-import type { DecidedMode, SessionRow, TeamState, Watching } from '../shared/domain';
+import { higherMode, observedModeOf, type SessionMode } from '../shared/session-mode';
+import type { DecidedMode, SessionRow, TeamState, Watching, WorkflowRun } from '../shared/domain';
 
 export const DEFAULT_PORT = 4823;
 /**
@@ -160,6 +161,37 @@ export function fencedSink(live: Store, generation: number, current: () => numbe
   };
 }
 
+interface ModeFacts { observedMode?: SessionMode; plannedMode?: DecidedMode }
+
+/**
+ * The mode and plan of the session a frame is about, with the same two written
+ * on its own row, so the header and the picker cannot differ. Its events arrive
+ * before the next listing reads its files, and after a restart the files know
+ * more than the log, so the highest mode any of them shows is the answer.
+ * `facts` are read off the session itself, which has no row once it has ended.
+ */
+function modesOnFrame(
+  state: TeamState,
+  runs: readonly WorkflowRun[],
+  rows: SessionRow[] | undefined,
+  facts: ModeFacts,
+): Pick<TeamState, 'observedMode' | 'plannedMode' | 'sessions'> {
+  const row = rows?.find((r) => r.current);
+  const shown = observedModeOf({
+    members: state.agents.length,
+    teammates: 0,
+    workflow: runs.length > 0,
+    subagents: Object.values(state.subagents ?? {}).filter((list) => list.length > 0).length,
+  });
+  const observedMode = higherMode(higherMode(shown, row?.observedMode), facts.observedMode);
+  const plannedMode = row?.plannedMode ?? facts.plannedMode;
+  return {
+    observedMode,
+    plannedMode,
+    ...(rows ? { sessions: rows.map((r) => (r.current ? { ...r, observedMode, plannedMode } : r)) } : {}),
+  };
+}
+
 export async function main(argv: string[]): Promise<number> {
   const cli = parseArgs(argv);
 
@@ -271,6 +303,10 @@ export async function main(argv: string[]): Promise<number> {
     // not the log (see hooks.ts): the ones for the session on screen join its
     // cards, and every one marks its picker row.
     const foreign = permits.list().filter((p) => p.session !== undefined);
+    const rows = liveRows
+      ? markCurrent(liveRows, currentSession, currentTeam).map((r) => (foreign.some((p) => p.session === r.id) ? { ...r, needsYou: true as const } : r))
+      : undefined;
+    const onScreen = Boolean(leadSessionId) || team.agents.length > 0;
     return {
       ...team,
       needsYou: [...team.needsYou, ...foreign.flatMap((p) => (p.session === leadSessionId && p.card ? [p.card] : []))],
@@ -284,10 +320,7 @@ export async function main(argv: string[]): Promise<number> {
       ...(leadSessionId ? { harness: parseSessionKey(leadSessionId).harness } : {}),
       harnesses: registry.infos,
       mode: modeOf(team.agents.length, workflows),
-      decidedMode: leadFacts.mode,
-      ...(liveRows
-        ? { sessions: markCurrent(liveRows, currentSession, currentTeam).map((r) => (foreign.some((p) => p.session === r.id) ? { ...r, needsYou: true as const } : r)) }
-        : {}),
+      ...(onScreen ? modesOnFrame(team, workflows, rows, leadFacts) : rows ? { sessions: rows } : {}),
       switching,
       leadReachable: leadSessionId !== undefined && outbox.reachable(leadSessionId),
       watching,
@@ -375,10 +408,10 @@ export async function main(argv: string[]): Promise<number> {
   await ingest.sweep();
 
   /**
-   * Session name and branch read off disk for the CURRENT team, refreshed by
+   * Session name, branch, mode and plan read off disk for the CURRENT team, refreshed by
    * the follower. A floor under the `statusline` hook, which is optional.
    */
-  let leadFacts: { sessionName?: string; branch?: string; mode?: DecidedMode } = {};
+  let leadFacts: { sessionName?: string; branch?: string } & ModeFacts = {};
 
   /**
    * The same facts a picker row carries, read off the session's own transcript
@@ -392,7 +425,12 @@ export async function main(argv: string[]): Promise<number> {
     const meta: { title?: string; branch?: string; mode?: DecidedMode } = dir
       ? await transcriptMeta(`${dir}.jsonl`)
       : {};
-    return { sessionName: sessions.names.get(id) ?? meta.title, branch: meta.branch, mode: meta.mode };
+    return {
+      sessionName: sessions.names.get(id) ?? meta.title,
+      branch: meta.branch,
+      plannedMode: meta.mode,
+      ...(dir ? { observedMode: (await modeOfSession(dir)).observedMode } : {}),
+    };
   };
 
   /**
@@ -409,6 +447,8 @@ export async function main(argv: string[]): Promise<number> {
     const walk = await walkTeams(teamsRoot, sessionsRoot, sessionId, projectsRoot);
     const team = teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, sessionId));
     if (!team && !(await sessionProjectDir(projectsRoot, sessionId, walk.sessions.cwds.get(sessionId)))) return null;
+    // An ended session has no row to read these from.
+    const ownFacts = await leadFactsOf(sessionId);
     const own = openStore(cli.dbPath, '');
     const snapshot = (): TeamState => {
       const events = own.replay();
@@ -426,9 +466,7 @@ export async function main(argv: string[]): Promise<number> {
         // marks its picker row from these.
         watching: { kind: 'session', id: sessionId },
         leadReachable: false,
-        ...(liveRows
-          ? { sessions: markCurrent(liveRows, sessionId, team?.name ?? '') }
-          : {}),
+        ...modesOnFrame(state, workflows, liveRows && markCurrent(liveRows, sessionId, team?.name ?? ''), ownFacts),
       };
     };
     const secHub = createStream(snapshot);
@@ -833,11 +871,13 @@ export async function main(argv: string[]): Promise<number> {
     // its facts come off its own transcript.
     const mine = rows.find((r) => r.current);
     const facts = mine
-      ? { sessionName: mine.title, branch: mine.branch, mode: mine.mode }
+      ? { sessionName: mine.title, branch: mine.branch, observedMode: mine.observedMode, plannedMode: mine.plannedMode }
       : await leadFactsOf(currentTeam ? leadSessionId : currentSession);
     // A switch that landed while the reads above awaited has set its own facts;
     // these are the previous target's, and the rows' `current` flags with them.
     if (gen !== generation) return;
+    // An ended session's facts reach the header without any row changing.
+    const learned = JSON.stringify(facts) !== JSON.stringify(leadFacts);
     leadFacts = facts;
 
     // With no Claude session running there is nothing to observe, and the
@@ -857,6 +897,8 @@ export async function main(argv: string[]): Promise<number> {
       hub.publish();
       // The read-only tabs draw the same rows.
       for (const pending of secondaries.values()) void pending.then((sec) => sec?.hub.publish(), () => {});
+    } else if (learned) {
+      hub.publish();
     }
 
     // A select can claim `switching` and move the watch while the reads above

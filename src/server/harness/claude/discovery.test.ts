@@ -540,7 +540,7 @@ describe('listLive', () => {
 
     const { rows } = await listLive(teams, sessions, projects, 'session-aaaaaaaa');
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ id: A, team: 'session-aaaaaaaa', title: 'the lead', members: 3, folder: APP, busy: true, current: true });
+    expect(rows[0]).toMatchObject({ id: A, team: 'session-aaaaaaaa', title: 'the lead', members: 3, folder: APP, busy: true, current: true, observedMode: 'teammates' });
   });
 
   it('skips a headless `claude -p` session', async () => {
@@ -584,6 +584,59 @@ describe('listLive', () => {
       name: 'team8-ai-plan',
       live: false,
     });
+  });
+
+  it('says which mode each session is in, from its files', async () => {
+    await writeSidecar(dir, process.pid, A, { cwd: APP });
+    await writeTranscript(dir, APP, A, [user()]);
+    const [teams, sessions, projects] = roots();
+    const row = async () => (await listLive(teams, sessions, projects, '')).rows[0];
+    expect(await row()).toMatchObject({ observedMode: 'solo' });
+    expect(await row()).not.toHaveProperty('plannedMode');
+
+    const sub = path.join(dir, 'projects', APP.replace(/[^a-zA-Z0-9]/g, '-'), A, 'subagents');
+    await fs.mkdir(sub, { recursive: true });
+    await fs.writeFile(path.join(sub, 'agent-a1111222233334444.jsonl'), '');
+    expect(await row()).toMatchObject({ observedMode: 'subagents', subagents: 1 });
+
+    await fs.mkdir(path.join(sub, 'workflows', 'wf_abc123'), { recursive: true });
+    expect(await row()).toMatchObject({ observedMode: 'workflow' });
+
+    // A teammate that has since left: no team directory names it any more.
+    await fs.writeFile(path.join(sub, 'agent-aprobe-5555666677778888.jsonl'), '');
+    await fs.writeFile(path.join(sub, 'agent-aprobe-5555666677778888.meta.json'), JSON.stringify({ taskKind: 'in_process_teammate' }));
+    expect(await row()).toMatchObject({ observedMode: 'teammates', subagents: 1 });
+  });
+
+  it('keeps the planned mode beside the observed one instead of over it', async () => {
+    await writeSidecar(dir, process.pid, A, { cwd: APP });
+    const log = { type: 'tool_use', input: { file_path: 'docs/team8-ai/runs/x.md', content: 'mode: teammates — the user chose it' } };
+    await writeTranscript(dir, APP, A, [user(), { type: 'assistant', message: { content: [log] } }]);
+    const [teams, sessions, projects] = roots();
+    expect((await listLive(teams, sessions, projects, '')).rows[0]).toMatchObject({ observedMode: 'solo', plannedMode: 'teammates' });
+  });
+
+  it('reads the mode of a session that adopted a lead-only team from that session', async () => {
+    const log = (mode: string) => ({
+      type: 'assistant',
+      message: { content: [{ type: 'tool_use', input: { file_path: 'docs/team8-ai/runs/x.md', content: `mode: ${mode} — why` } }] },
+    });
+    await writeTeamDir(dir, 'session-bbbbbbbb', { leadSessionId: B, members: 1, cwd: APP });
+    await writeTranscript(dir, APP, B, [user(), log('teammates')]);
+    await writeSidecar(dir, process.pid, A, { cwd: APP });
+    await writeTranscript(dir, APP, A, [user()]);
+    const sub = path.join(dir, 'projects', APP.replace(/[^a-zA-Z0-9]/g, '-'), A, 'subagents');
+    await fs.mkdir(sub, { recursive: true });
+    await fs.writeFile(path.join(sub, 'agent-a1111222233334444.jsonl'), '');
+    const [teams, sessions, projects] = roots();
+    const { rows } = await listLive(teams, sessions, projects, '');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: A, team: 'session-bbbbbbbb', observedMode: 'subagents', subagents: 1 });
+    // The other lead's plan is not this session's.
+    expect(rows[0]).not.toHaveProperty('plannedMode');
+
+    await writeTranscript(dir, APP, A, [user(), log('workflow'), user()]);
+    expect((await listLive(teams, sessions, projects, '')).rows[0].plannedMode).toBe('workflow');
   });
 
   it('lists nothing on a machine with no sessions directory', async () => {
@@ -689,6 +742,29 @@ describe('listPast', () => {
     const rows = await listPast(projects(), sessions());
     expect(rows).toHaveLength(1);
     expect(rows[0].subagents).toBe(1);
+  });
+
+  it('gives an ended session the mode it reached, and does not count teammates as subagents', async () => {
+    await transcript(1, user('alone'));
+    await transcript(2, user('ran a workflow'));
+    await transcript(3, user('led a team'));
+    const run = path.join(projects(), SLUG, id(2), 'workflows');
+    await fs.mkdir(run, { recursive: true });
+    await fs.writeFile(path.join(run, 'wf_done.json'), '{}');
+    const sub = path.join(projects(), SLUG, id(3), 'subagents');
+    await fs.mkdir(sub, { recursive: true });
+    await fs.writeFile(path.join(sub, 'agent-aprobe-5555666677778888.jsonl'), '');
+    await fs.writeFile(path.join(sub, 'agent-aprobe-5555666677778888.meta.json'), JSON.stringify({ taskKind: 'in_process_teammate' }));
+
+    const rows = await listPast(projects(), sessions());
+    expect(rows.map((r) => r.observedMode)).toEqual(['solo', 'workflow', 'teammates']);
+    expect(rows[2]).not.toHaveProperty('subagents');
+  });
+
+  it('fails when it cannot tell which sessions are live, rather than list them as ended', async () => {
+    await transcript(1, user('still running'));
+    await fs.writeFile(sessions(), 'not a folder');
+    await expect(listPast(projects(), sessions())).rejects.toThrow('ENOTDIR');
   });
 
   it('is empty when there is no projects directory', async () => {

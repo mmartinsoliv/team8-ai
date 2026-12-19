@@ -12,6 +12,7 @@ const LIVE = sampleSessions();
 const past = (n: number, over: Partial<PastSession> = {}): PastSession => ({
   id: `eeeeeeee-0000-4000-8000-${String(n).padStart(12, '0')}`,
   harness: 'claude',
+  observedMode: 'solo',
   title: `ended ${n}`,
   folder: '/Users/dev/code/octo',
   resumeFrom: '/Users/dev/code/octo',

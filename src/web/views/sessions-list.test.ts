@@ -3,10 +3,10 @@ import type { PastSession, SessionRow } from '../../shared/domain';
 import { ago, foldersAcross, liveOrder, matches, resumeCommand } from './sessions-list';
 
 const live = (over: Partial<SessionRow>): SessionRow => ({
-  id: 'l1', harness: 'claude', title: 'live', members: 1, folder: '/code/octo', busy: false, current: false, ...over,
+  id: 'l1', harness: 'claude', title: 'live', observedMode: 'solo', members: 1, folder: '/code/octo', busy: false, current: false, ...over,
 });
 const past = (over: Partial<PastSession>): PastSession => ({
-  id: 'p1', harness: 'claude', title: 'past', folder: '/code/octo', resumeFrom: '/code/octo', endedAt: 0, ...over,
+  id: 'p1', harness: 'claude', title: 'past', observedMode: 'solo', folder: '/code/octo', resumeFrom: '/code/octo', endedAt: 0, ...over,
 });
 
 it('puts the sessions waiting on the operator first, then the busy ones, then by title', () => {

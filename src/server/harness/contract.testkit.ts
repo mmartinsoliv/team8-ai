@@ -59,10 +59,10 @@ export function harnessContract(name: string, open: () => Promise<HarnessWorld>)
 }
 
 export const liveRow = (over: Partial<SessionRow> = {}): SessionRow => ({
-  id: 'codex__live', harness: 'codex', title: 'live', members: 1, folder: '/code/app', busy: false, current: false, ...over,
+  id: 'codex__live', harness: 'codex', title: 'live', observedMode: 'solo', members: 1, folder: '/code/app', busy: false, current: false, ...over,
 });
 export const pastRow = (over: Partial<PastSession> = {}): PastSession => ({
-  id: 'codex__past', harness: 'codex', title: 'past', folder: '/code/app', resumeFrom: '/code/app', endedAt: 1, ...over,
+  id: 'codex__past', harness: 'codex', title: 'past', observedMode: 'solo', folder: '/code/app', resumeFrom: '/code/app', endedAt: 1, ...over,
 });
 
 /** An adapter over two arrays. Replace a method to make it fail. */

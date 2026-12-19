@@ -88,13 +88,9 @@ export const KIND_STYLE: Record<string, { color: string; edge: string }> = {
   solo: { color: 'var(--color-neutral-400)', edge: 'var(--color-neutral-700)' },
 };
 
-/** What KIND a row is, by the same bar the console classifies on. */
+/** What KIND a row is. The server's answer, so every screen gives the same one. */
 export function kindOf(row: SessionRow): string {
-  // A decided mode beats the evidence: it is the batch saying what it is.
-  if (row.mode) return row.mode;
-  if (row.members >= 2) return 'teammates';
-  if (row.workflow) return 'workflow';
-  return row.subagents ? 'subagents' : 'solo';
+  return row.observedMode;
 }
 
 type Mark =
@@ -276,9 +272,8 @@ export function TeamSelect({ current, sessionName, mode, open, onOpenChange, swi
               the operator having to read the counts on the line
               below. Smaller than the trigger's badge (9px / 0 6px),
               which is the canvas's own pair of sizes. A bare session
-              gets no pill, same as the trigger: a window with no
-              evidence has no kind to name. */}
-          {(row.mode || kindOf(row) !== 'solo') && (
+              gets no pill. */}
+          {kindOf(row) !== 'solo' && (
           <span
             data-testid="team-kind"
             style={{

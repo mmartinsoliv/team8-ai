@@ -8,6 +8,8 @@ import { autoTeam, teamOfSession } from '../../watch';
 import { readJsonSafe } from '../../watch/jsonfile';
 import type { PastSession, SessionRow, TeamSummary } from '../../../shared/domain';
 import type { TeamConfig } from '../../../shared/roster';
+import { higherMode, observedModeOf, type SessionMode } from '../../../shared/session-mode';
+import { agentFilesOf, ranWorkflow } from './agent-files';
 import { transcriptMeta } from './transcript-meta';
 
 const execFileAsync = promisify(execFile);
@@ -233,22 +235,6 @@ async function lastActivityOf(teamDir: string, configMtimeMs: number): Promise<n
     }
   }
   return latest;
-}
-
-/**
- * How many Task-subagent transcripts sit under a session — the picker's second
- * member-count exception (decision 23). One readdir, no reads: the count is a
- * row's activity cell, not an ingest. `workflows` is a directory and the match
- * wants a `.jsonl` file, so a session that only ever ran workflows counts zero.
- */
-async function subagentCountOf(sessionDir: string | null): Promise<number> {
-  if (!sessionDir) return 0;
-  try {
-    const entries = await fs.readdir(path.join(sessionDir, 'subagents'));
-    return entries.filter((e) => /^agent-.*\.jsonl$/.test(e)).length;
-  } catch {
-    return 0;
-  }
 }
 
 /**
@@ -513,6 +499,31 @@ export async function forkChainOf(projectsRoot: string | undefined, sessionId: s
   return chain;
 }
 
+/** What a session's own folder says about its mode, and the subagent count its row draws. */
+export async function modeOfSession(
+  sessionDir: string | null,
+  members = 1,
+): Promise<{ observedMode: SessionMode; subagents: number }> {
+  const { teammates, subagents } = await agentFilesOf(sessionDir);
+  const workflow = await ranWorkflow(sessionDir);
+  return { observedMode: observedModeOf({ members, teammates, workflow, subagents }), subagents };
+}
+
+/**
+ * An adopted team as the session driving it makes it. The config names another
+ * lead, so the walk read that one's folder; what this session did, and what it
+ * planned, is in its own.
+ */
+async function seenFrom(team: TeamSummary, sessionDir: string | null): Promise<TeamSummary> {
+  const own = await modeOfSession(sessionDir, team.members);
+  return {
+    ...team,
+    observedMode: higherMode(own.observedMode, team.observedMode),
+    plannedMode: sessionDir ? (await transcriptMeta(`${sessionDir}.jsonl`)).mode : undefined,
+    subagents: own.subagents || team.subagents,
+  };
+}
+
 /** A team's row, named by the session actually driving it. */
 export function toSessionRow(
   team: TeamSummary,
@@ -529,7 +540,8 @@ export function toSessionRow(
     busy: facts.busy,
     current: team.current,
     ...(team.branch ? { branch: team.branch } : {}),
-    ...(team.mode ? { mode: team.mode } : {}),
+    observedMode: team.observedMode,
+    ...(team.plannedMode ? { plannedMode: team.plannedMode } : {}),
     ...(team.workflow ? { workflow: team.workflow } : {}),
     ...(team.subagents ? { subagents: team.subagents } : {}),
     ...(facts.diffstat ? { diffstat: facts.diffstat } : {}),
@@ -565,8 +577,11 @@ export async function listLive(
     if (!team.leadAlive) continue;
     const driver = leadSessions.get(team.name) ?? team.leadSessionId;
     const folder = team.folder ?? sessions.cwds.get(driver) ?? walk.needsDiffstat.get(team.name) ?? '';
+    const seen = adopted.has(driver)
+      ? await seenFrom(team, await sessionProjectDir(projectsRoot, driver, sessions.cwds.get(driver)))
+      : team;
     rows.push(
-      toSessionRow(team, driver, {
+      toSessionRow(seen, driver, {
         busy: sessions.busy.has(driver),
         folder,
         diffstat: folder ? await diffstatOfCached(folder) : undefined,
@@ -594,7 +609,7 @@ export async function listLive(
     const folder = transcript.lastCwd ?? cwd;
     if (!folder) continue;
     const workflow = await workflowOf(dir, now);
-    const subagents = await subagentCountOf(dir);
+    const { observedMode, subagents } = await modeOfSession(dir);
     const diffstat = await diffstatOfCached(folder);
     const branch = transcript.branch ?? (await branchOf(folder));
     rows.push({
@@ -606,7 +621,8 @@ export async function listLive(
       busy: sessions.busy.has(sessionId),
       current: sessionId === current,
       ...(branch ? { branch } : {}),
-      ...(transcript.mode ? { mode: transcript.mode } : {}),
+      observedMode,
+      ...(transcript.mode ? { plannedMode: transcript.mode } : {}),
       ...(workflow ? { workflow } : {}),
       ...(subagents > 0 ? { subagents } : {}),
       ...(diffstat ? { diffstat } : {}),
@@ -624,7 +640,9 @@ const TRANSCRIPT_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
  * the first call reads them.
  */
 export async function listPast(projectsRoot: string, sessionsRoot: string): Promise<PastSession[]> {
-  const { live } = await readSessions(sessionsRoot);
+  const { live, folderError } = await readSessions(sessionsRoot);
+  // Which sessions are live is unknown, and every one of them would list as ended.
+  if (folderError !== undefined) throw folderError;
   const entriesOf = async (dir: string): Promise<string[]> => {
     try {
       return await fs.readdir(dir);
@@ -646,7 +664,7 @@ export async function listPast(projectsRoot: string, sessionsRoot: string): Prom
         // `claude -p` and SDK runs are left out by /resume too, and a window
         // opened and closed without a word has nothing to go back to.
         if (meta.entrypoint === 'sdk-cli' || !meta.spoke || !folder) continue;
-        const subagents = await subagentCountOf(path.join(projectsRoot, slug, id));
+        const { observedMode, subagents } = await modeOfSession(path.join(projectsRoot, slug, id));
         rows.push({
           id,
           harness: 'claude',
@@ -655,7 +673,8 @@ export async function listPast(projectsRoot: string, sessionsRoot: string): Prom
           resumeFrom: meta.cwd ?? folder,
           endedAt: st.mtimeMs,
           ...(meta.branch ? { branch: meta.branch } : {}),
-          ...(meta.mode ? { mode: meta.mode } : {}),
+          observedMode,
+          ...(meta.mode ? { plannedMode: meta.mode } : {}),
           ...(subagents > 0 ? { subagents } : {}),
         });
       } catch (err) {
@@ -771,6 +790,7 @@ export async function walkTeams(
         live: now - configMtimeMs < IDLE_GRACE_MS,
         current: false,
         state: 'done',
+        observedMode: observedModeOf({ members: config.members.length, teammates: 0, workflow: false, subagents: 0 }),
       });
       continue;
     }
@@ -787,7 +807,7 @@ export async function walkTeams(
         ? await sessionProjectDir(projectsRoot, leadSession, sessions.cwds.get(leadSession) ?? lead?.cwd)
         : null;
     const workflow = await workflowOf(leadDir, now);
-    const subagents = await subagentCountOf(leadDir);
+    const { observedMode, subagents } = await modeOfSession(leadDir, config.members.length);
     // A folder candidate adoption passes over below keeps `done`; adoptByCwd
     // rewrites the one it takes.
     const state: TeamSummary['state'] = !leadAlive ? 'done' : sessions.busy.has(leadSession) ? 'live' : 'idle';
@@ -814,7 +834,8 @@ export async function walkTeams(
       // Where the lead last worked — never members[].cwd, which a re-keyed
       // team leaves naming the folder its stale lead joined from.
       ...(leadTranscript.lastCwd ? { folder: leadTranscript.lastCwd } : {}),
-      ...(leadTranscript.mode ? { mode: leadTranscript.mode } : {}),
+      observedMode,
+      ...(leadTranscript.mode ? { plannedMode: leadTranscript.mode } : {}),
       ...(workflow ? { workflow } : {}),
       ...(subagents > 0 ? { subagents } : {}),
     });

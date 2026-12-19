@@ -51,12 +51,6 @@ export function createClaudeHarness(roots: ClaudeRoots): ClaudeHarness {
       const facts = await readSessions(roots.sessions);
       return countRunning(facts) - (except !== undefined && facts.live.has(except) ? 1 : 0);
     },
-    async listPast() {
-      // `listPast` reads the folder itself and takes a failed read for no live
-      // sessions, so what is live comes from this read as well.
-      const facts = await readSessions(roots.sessions);
-      countRunning(facts);
-      return (await listPast(roots.projects, roots.sessions)).filter((r) => !facts.live.has(r.id));
-    },
+    listPast: () => listPast(roots.projects, roots.sessions),
   };
 }

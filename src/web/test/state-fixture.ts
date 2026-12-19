@@ -165,6 +165,7 @@ export function sampleTeamState(): TeamState {
     mail: sampleMail(),
     needsYou: [],
     readOnly: false,
+    observedMode: 'teammates',
     sessions: sampleSessions(),
   };
 }
@@ -182,6 +183,7 @@ export function sampleSessions(): SessionRow[] {
       team: config.name,
       title: 'agents-team-console-design',
       members: config.members.length,
+      observedMode: 'teammates',
       folder: '/Users/dev/code/octo',
       branch: 'fix/engine-latency-and-frame-size',
       busy: true,
@@ -192,6 +194,7 @@ export function sampleSessions(): SessionRow[] {
       harness: 'claude',
       title: 'session-b5129c7b',
       members: 1,
+      observedMode: 'solo',
       folder: '/Users/dev/code/octo',
       branch: 'main',
       busy: false,
@@ -202,6 +205,7 @@ export function sampleSessions(): SessionRow[] {
       harness: 'claude',
       title: 'hatch api',
       members: 1,
+      observedMode: 'subagents',
       folder: '/Users/dev/code/hatch',
       busy: true,
       current: false,

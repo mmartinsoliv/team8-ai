@@ -958,6 +958,7 @@ function soloState() {
   const lead = { ...state.agents[0], turns: 12 };
   return {
     ...state,
+    observedMode: 'subagents' as const,
     agents: [lead],
     subagents: {
       [lead.name]: [
@@ -989,7 +990,7 @@ function soloState() {
 function bareState() {
   const { subagents: _dropped, ...rest } = soloState();
   const lead = { ...rest.agents[0], transcript: [{ id: 'line-0', marker: '⏺' as const, text: 'hello', ts: rest.startedAt }] };
-  return { ...rest, agents: [lead], subagents: {} };
+  return { ...rest, observedMode: 'solo' as const, agents: [lead], subagents: {} };
 }
 
 it('draws a bare session as its own stream rather than the empty screen', async () => {
@@ -1120,7 +1121,7 @@ it('gives a solo session the canvas two-figure bar, not the team figures', async
   expect(bar.textContent).not.toContain('ctx');
 });
 
-it('badges a session with a tree subagents, and a bare one not at all', async () => {
+it('badges a session with a tree subagents, and a bare one solo', async () => {
   const { rerender } = render(<App />);
   act(() => MockEventSource.last().emit('snapshot', soloState()));
   expect(screen.getByTestId('team-mode').textContent).toBe('subagents');
@@ -1129,11 +1130,10 @@ it('badges a session with a tree subagents, and a bare one not at all', async ()
   // reload, is what the second mount is about.
   window.history.replaceState(null, '', '/');
 
-  // Nothing has spawned yet, so the mode is not known: the badge waits for
-  // evidence (a subagent, a roster, a workflow) rather than guessing "solo".
+  // Nothing has spawned, and the label says so rather than leaving a gap.
   render(<App />);
   act(() => MockEventSource.last().emit('snapshot', bareState()));
-  expect(screen.queryByTestId('team-mode')).toBeNull();
+  expect(screen.getByTestId('team-mode').textContent).toBe('solo');
   void rerender;
 });
 
