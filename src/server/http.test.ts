@@ -20,7 +20,7 @@ import {
 } from './http';
 import { setTeamsRoot } from './control/mailbox';
 import type { InboxEntry } from '../shared/mailbox';
-import type { TeamState } from '../shared/domain';
+import type { PastSession, TeamState } from '../shared/domain';
 
 const FIXTURES = path.resolve(process.cwd(), 'fixtures');
 const TEAM = 'session-98b0b4a7';
@@ -56,6 +56,7 @@ let sessionCalls: string[];
 /** The tab id each session select carried. */
 let sessionTabs: (string | undefined)[];
 let sessionOutcome: (sessionId: string) => SelectTeamOutcome;
+let pastSessions: () => Promise<PastSession[]>;
 /** What `/api/line` can resolve, keyed `agent|id`. A miss is a dropped record. */
 let lineTexts: Record<string, string>;
 /** What `/api/workflow/:runId/script` can resolve. A miss is a run with no source on disk. */
@@ -75,6 +76,7 @@ async function boot(readOnly: boolean, webDist?: string): Promise<{ server: Serv
   sessionCalls = [];
   sessionTabs = [];
   sessionOutcome = () => ({ ok: true, changed: true });
+  pastSessions = () => Promise.resolve([]);
   lineTexts = {};
   workflowScripts = {};
   scriptCalls = [];
@@ -105,6 +107,7 @@ async function boot(readOnly: boolean, webDist?: string): Promise<{ server: Serv
       sessionTabs.push(tab);
       return Promise.resolve(sessionOutcome(sessionId));
     },
+    listPast: () => pastSessions(),
     generateBrief: (sessionId: string) => {
       briefCalls.push(sessionId);
       return Promise.resolve(
@@ -1066,5 +1069,37 @@ describe('POST /api/sessions/:id/brief', () => {
     const res = await post(`${url}/api/sessions/${state.leadSessionId}/brief`);
     expect(res.status).toBe(409);
     expect(briefCalls).toEqual([]);
+  });
+});
+
+describe('GET /api/sessions', () => {
+  const row: PastSession = {
+    id: 'b5129c7b-1f0a-4a2e-9b3c-6d5e4f3a2b1c',
+    title: 'ended',
+    folder: '/repo',
+    resumeFrom: '/repo',
+    endedAt: 1,
+  };
+
+  it('serves the ended sessions, read-only included', async () => {
+    const { server, url } = await boot(true);
+    pastSessions = () => Promise.resolve([row]);
+    try {
+      const res = await fetch(`${url}/api/sessions`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ sessions: [row] });
+    } finally {
+      await shutdown(server);
+    }
+  });
+
+  it('answers 500 when the listing throws', async () => {
+    const { server, url } = await boot(false);
+    pastSessions = () => Promise.reject(new Error('boom'));
+    try {
+      expect((await fetch(`${url}/api/sessions`)).status).toBe(500);
+    } finally {
+      await shutdown(server);
+    }
   });
 });

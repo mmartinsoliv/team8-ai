@@ -25,7 +25,7 @@ import { isPidAlive, recycledSpares } from './lifecycle';
 import { logError, logInfo } from './log';
 import { runMeasure } from './measure/cli';
 import type { TeamConfig } from '../shared/roster';
-import type { DecidedMode, SessionRow, TeamSummary, TeamState, Watching } from '../shared/domain';
+import type { DecidedMode, PastSession, SessionRow, TeamSummary, TeamState, Watching } from '../shared/domain';
 
 const execFileAsync = promisify(execFile);
 
@@ -270,6 +270,10 @@ interface TranscriptFacts {
   mode?: DecidedMode;
   cwd?: string;
   lastCwd?: string;
+  /** What {@link firstAsk} found. */
+  prompt?: string;
+  command?: string;
+  spoke?: boolean;
 }
 const transcriptFacts = new Map<string, { offset: number; facts: TranscriptFacts }>();
 
@@ -363,6 +367,43 @@ function lastDecidedMode(buf: Buffer): DecidedMode | undefined {
   return undefined;
 }
 
+const PROMPT_LENGTH = 80;
+
+/**
+ * What the operator first asked, for a session nothing ever titled, the way
+ * /resume names it. Claude Code's own wrappers (`<command-name>`, caveats) all
+ * open with a tag, so those are not prompts; the first command is kept for a
+ * session that was only ever commands. `spoke` is the marker alone, so one
+ * record too big for the window still counts as somebody having spoken.
+ */
+function firstAsk(buf: Buffer): { prompt?: string; command?: string; spoke: boolean } {
+  const marker = '"type":"user"';
+  let command: string | undefined;
+  let spoke = false;
+  for (const line of buf.toString('utf8').split('\n')) {
+    if (!line.includes(marker)) continue;
+    spoke = true;
+    let record: { type?: unknown; isMeta?: unknown; toolUseResult?: unknown; message?: { content?: unknown } };
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (record.type !== 'user' || record.isMeta || record.toolUseResult !== undefined) continue;
+    const content = record.message?.content;
+    const text = Array.isArray(content)
+      ? (content as { type?: unknown; text?: unknown }[]).find((b) => b?.type === 'text')?.text
+      : content;
+    if (typeof text !== 'string' || text.trim() === '') continue;
+    if (!text.trimStart().startsWith('<')) {
+      const flat = text.replace(/\s+/g, ' ').trim();
+      return { prompt: flat.length > PROMPT_LENGTH ? `${flat.slice(0, PROMPT_LENGTH - 1)}…` : flat, command, spoke };
+    }
+    command ??= /<command-name>([^<]+)</.exec(text)?.[1].trim();
+  }
+  return { command, spoke };
+}
+
 /** First read of a transcript: this much from the end, plus HEAD_WINDOW from the start. */
 export const TAIL_WINDOW = 256 * 1024;
 /** `entrypoint` sits on the first record, so the head is read once, separately. */
@@ -377,6 +418,9 @@ export async function transcriptMeta(
   mode?: DecidedMode;
   cwd?: string;
   lastCwd?: string;
+  prompt?: string;
+  command?: string;
+  spoke?: boolean;
 }> {
   let size: number;
   try {
@@ -391,6 +435,15 @@ export async function transcriptMeta(
   // not seen, and the row falls back to the sidecar name or the session id.
   let offset = first ? Math.max(0, size - TAIL_WINDOW) : known.offset;
   const facts: TranscriptFacts = first ? {} : { ...known.facts };
+  // Once a prompt is found nothing later can change it, so a live session's
+  // appends are never searched again.
+  const learnAsk = (buf: Buffer) => {
+    if (facts.prompt) return;
+    const ask = firstAsk(buf);
+    facts.prompt = ask.prompt;
+    facts.command ??= ask.command;
+    facts.spoke = facts.spoke || ask.spoke;
+  };
   if (size > offset) {
     const handle = await fs.open(file, 'r');
     try {
@@ -399,6 +452,10 @@ export async function transcriptMeta(
         const head = Buffer.alloc(Math.min(HEAD_WINDOW, size));
         await handle.read(head, 0, head.length, 0);
         facts.entrypoint = firstEntrypoint(head);
+        learnAsk(head);
+        // The tail of a session that moved never names the folder it is filed
+        // under; its first records do. A newer match below still wins.
+        facts.cwd = lastCwds(head, path.basename(path.dirname(file))).filedUnder;
       }
       let read = Buffer.alloc(size - offset);
       await handle.read(read, 0, read.length, offset);
@@ -410,6 +467,9 @@ export async function transcriptMeta(
       }
       // Whole lines only: a record being written right now is read next time.
       const whole = read.subarray(0, read.lastIndexOf(0x0a) + 1);
+      if (!first || offset === 0) learnAsk(whole);
+      // The only user record can sit past the head of a big file.
+      facts.spoke = facts.spoke || whole.includes('"type":"user"');
       facts.customTitle = lastRecordField(whole, 'custom-title', 'customTitle') ?? facts.customTitle;
       facts.aiTitle = lastRecordField(whole, 'ai-title', 'aiTitle') ?? facts.aiTitle;
       const foundBranch = lastBranch(whole);
@@ -433,6 +493,9 @@ export async function transcriptMeta(
     mode: facts.mode,
     cwd: facts.cwd,
     lastCwd: facts.lastCwd,
+    prompt: facts.prompt,
+    command: facts.command,
+    spoke: facts.spoke,
   };
 }
 
@@ -897,6 +960,57 @@ export async function listLive(
     });
   }
   return { rows, walk };
+}
+
+const TRANSCRIPT_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
+
+/**
+ * Every session on the machine whose process is gone, newest first, for
+ * `/sessions`. Asked for by a page, never by the follower: it stats every
+ * transcript there is. Their facts are remembered by `transcriptMeta`, so only
+ * the first call reads them.
+ */
+export async function listPast(projectsRoot: string, sessionsRoot: string): Promise<PastSession[]> {
+  const { live } = await readSessions(sessionsRoot);
+  const entriesOf = async (dir: string): Promise<string[]> => {
+    try {
+      return await fs.readdir(dir);
+    } catch {
+      return [];
+    }
+  };
+  const rows: PastSession[] = [];
+  for (const slug of await entriesOf(projectsRoot)) {
+    for (const entry of await entriesOf(path.join(projectsRoot, slug))) {
+      const id = TRANSCRIPT_FILE.exec(entry)?.[1];
+      if (!id || live.has(id)) continue;
+      const file = path.join(projectsRoot, slug, entry);
+      try {
+        const st = await fs.stat(file);
+        if (!st.isFile()) continue;
+        const meta = await transcriptMeta(file);
+        const folder = meta.lastCwd ?? meta.cwd;
+        // `claude -p` and SDK runs are left out by /resume too, and a window
+        // opened and closed without a word has nothing to go back to.
+        if (meta.entrypoint === 'sdk-cli' || !meta.spoke || !folder) continue;
+        const subagents = await subagentCountOf(path.join(projectsRoot, slug, id));
+        rows.push({
+          id,
+          title: meta.title ?? meta.prompt ?? meta.command ?? `session-${id.slice(0, 8)}`,
+          folder,
+          resumeFrom: meta.cwd ?? folder,
+          endedAt: st.mtimeMs,
+          ...(meta.branch ? { branch: meta.branch } : {}),
+          ...(meta.mode ? { mode: meta.mode } : {}),
+          ...(subagents > 0 ? { subagents } : {}),
+        });
+      } catch (err) {
+        // Deleted or locked under us: one row less, never an empty page.
+        logError(`list ${id}`, err);
+      }
+    }
+  }
+  return rows.sort((a, b) => b.endedAt - a.endedAt);
 }
 
 /** One read of `teams/` and the sidecars, shared by the listing and the follower's targeting. */
@@ -1748,6 +1862,7 @@ export async function main(argv: string[]): Promise<number> {
     },
     selectTeam,
     selectSession,
+    listPast: () => listPast(projectsRoot, sessionsRoot),
     streamFor,
     generateBrief: async (sessionId: string) => {
       const state = publish();

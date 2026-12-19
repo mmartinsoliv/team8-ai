@@ -54,6 +54,7 @@ async function boot(): Promise<{ server: Server; url: string }> {
     stream: hub,
     state: () => state,
     readOnly: false,
+    listPast: () => Promise.resolve([]),
     selectTeam: (name: string) => {
       selectCalls.push(name);
       return Promise.resolve({ ok: true as const, changed: true });
@@ -355,6 +356,16 @@ describe('cross-origin and cross-host requests', () => {
     try {
       expect(await rawGet(`${url}/health`, 'evil.example')).toBe(403);
       expect(await rawGet(`${url}/health`, '127.0.0.1')).toBe(200);
+    } finally {
+      await shutdown(server);
+    }
+  });
+
+  it('refuses the session listing to a foreign Host', async () => {
+    const { server, url } = await boot();
+    try {
+      expect(await rawGet(`${url}/api/sessions`, 'evil.example')).toBe(403);
+      expect(await rawGet(`${url}/api/sessions`, '127.0.0.1')).toBe(200);
     } finally {
       await shutdown(server);
     }

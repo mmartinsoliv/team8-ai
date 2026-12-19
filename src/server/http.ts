@@ -7,7 +7,7 @@ import type { Outbox } from './control/outbox';
 import type { HookHandlers } from './ingest/hooks';
 import type { StreamHub } from './stream';
 import { sendToInbox } from './control/mailbox';
-import type { Brief, TeamState, TranscriptLine } from '../shared/domain';
+import type { Brief, PastSession, TeamState, TranscriptLine } from '../shared/domain';
 import { PLUGIN_DIR } from './lifecycle';
 
 // Who the operator is when they speak through the console. Not a team member,
@@ -132,6 +132,8 @@ export interface HttpDeps {
   selectTeam?: (name: string) => Promise<SelectTeamOutcome>;
   /** Same, at a lone session that never formed a team. */
   selectSession?: (sessionId: string, tab?: string) => Promise<SelectTeamOutcome>;
+  /** Every ended session on the machine, newest first, for the `/sessions` page. */
+  listPast?: () => Promise<PastSession[]>;
   /**
    * The stream for a tab on `/s/<id>`: the console's own when that session is
    * on screen or no other tab holds the console, else a read-only one of its
@@ -410,6 +412,11 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
           const messages = deps.outbox.take(session).map(({ id, text, ts }) => ({ id, text, ts }));
           if (!was) deps.stream.publish();
           json(res, 200, { messages });
+          return;
+        }
+
+        if (method === 'GET' && route === '/api/sessions' && deps.listPast) {
+          json(res, 200, { sessions: await deps.listPast() });
           return;
         }
 
