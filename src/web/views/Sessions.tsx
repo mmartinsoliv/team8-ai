@@ -3,6 +3,7 @@ import type { BuildInfo, PastSession, SessionRow } from '../../shared/domain';
 import { BuildChip } from '../chrome/Bar';
 import { ConfigMenu } from '../chrome/ConfigMenu';
 import { Logo } from '../chrome/Logo';
+import { plannedNote, SessionBadge } from '../chrome/SessionBadge';
 import { folderBase } from '../chrome/TeamSelect';
 import { shortPath } from '../format';
 import type { SettingsStore } from '../state/useSettings';
@@ -18,7 +19,7 @@ const ROW: CSSProperties = {
   position: 'relative',
   scrollMargin: '34px 0',
   display: 'grid',
-  gridTemplateColumns: '12px minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1.2fr) 88px 96px',
+  gridTemplateColumns: '12px minmax(0, 2.4fr) 124px minmax(0, 1fr) minmax(0, 1.2fr) 88px 96px',
   alignItems: 'baseline',
   columnGap: 12,
   padding: '7px 10px',
@@ -179,6 +180,7 @@ export function Sessions({ live, here, now, appearance, build, onLeave }: Sessio
     const note = mark?.id === r.id && !landed ? mark.text : null;
     const onScreen = isHere && <span style={{ color: 'var(--color-accent-400)' }}>on screen</span>;
     const selected = ids[at] === r.id;
+    const planned = plannedNote(r.observedMode, r.plannedMode);
     return (
       <div
         key={r.id}
@@ -194,7 +196,11 @@ export function Sessions({ live, here, now, appearance, build, onLeave }: Sessio
         }}
       >
         <span aria-hidden="true" style={{ color: dotColor, fontSize: 10 }}>{dot}</span>
-        <span data-testid="session-title" title={r.title} style={{ ...CELL, color: 'var(--color-text)' }}>{r.title}</span>
+        <span style={{ minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 8 }}>
+          <span data-testid="session-title" title={r.title} style={{ ...CELL, color: 'var(--color-text)' }}>{r.title}</span>
+          {planned && <span data-testid="planned-mode" style={{ ...QUIET, fontSize: 10, whiteSpace: 'nowrap', flex: 'none' }}>{planned}</span>}
+        </span>
+        <span style={CELL}><SessionBadge harness={r.harness} mode={r.observedMode} /></span>
         <span title={shortPath(r.folder)} style={{ ...CELL, ...QUIET }}>{folderBase(r.folder)}</span>
         <span title={r.branch} style={{ ...CELL, ...QUIET }}>{r.branch ?? ''}</span>
         {/* An ended row keeps its last column for the resume command. */}

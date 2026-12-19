@@ -240,6 +240,7 @@ it('drops the label while no session is selected', () => {
 
 it('draws the harness alone on a frame that has no mode yet', () => {
   renderSelect({ open: false, harness: 'claude' });
-  expect(screen.getByTestId('team-trigger')).toHaveTextContent('claude');
-  expect(screen.queryByTestId('session-mode')).toBeNull();
+  const trigger = screen.getByTestId('team-trigger');
+  expect(within(trigger).getByTestId('session-harness').textContent).toBe('claude');
+  expect(within(trigger).queryByTestId('session-mode')).toBeNull();
 });

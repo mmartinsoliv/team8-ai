@@ -1337,7 +1337,7 @@ it('does not dim the chrome once the operator has stopped watching a first-light
 /** Answers the listing with one ended session, and every POST with an ack. */
 function stubListing() {
   const ended = {
-    id: 'eeeeeeee-0000-4000-8000-000000000001', title: 'ended one',
+    id: 'eeeeeeee-0000-4000-8000-000000000001', harness: 'claude', observedMode: 'solo', title: 'ended one',
     folder: '/Users/dev/code/octo', resumeFrom: '/Users/dev/code/octo', endedAt: FIXTURE_NOW,
   };
   const fetchMock = vi.fn((path: string, _init?: RequestInit) =>
@@ -1404,7 +1404,7 @@ it('watches a dismissed session again when it is picked on the sessions page', a
 });
 
 it('says the same harness and mode in the header, the picker and the sessions page', async () => {
-  stubFetch();
+  stubListing();
   render(<App />);
   act(() => MockEventSource.last().emit('snapshot', sampleTeamState()));
   const header = within(screen.getByTestId('team-trigger')).getByTestId('session-badge').textContent;
@@ -1412,4 +1412,7 @@ it('says the same harness and mode in the header, the picker and the sessions pa
   fireEvent.click(screen.getByTestId('team-trigger'));
   const current = screen.getByTestId('team-list').querySelector('[aria-selected="true"]') as HTMLElement;
   expect(within(current).getByTestId('session-badge').textContent).toBe(header);
+  fireEvent.click(screen.getByTestId('bar-wordmark'));
+  const row = within(await screen.findByTestId('sessions-live')).getByText('agents-team-console-design').closest('[role="option"]') as HTMLElement;
+  expect(within(row).getByTestId('session-badge').textContent).toBe(header);
 });

@@ -38,10 +38,10 @@ import { Usage } from './views/Usage';
 import { Wall } from './views/Wall';
 import { Workflow } from './views/Workflow';
 
-// "Chat about this" hands the operator to the composer of whoever asked, or to
-// the one composer there is; workflow mode has none, and nothing takes focus.
 const NO_HARNESSES: readonly HarnessInfo[] = [];
 
+// "Chat about this" hands the operator to the composer of whoever asked, or to
+// the one composer there is; workflow mode has none, and nothing takes focus.
 function focusComposer(agent: string): void {
   const boxes = [...document.querySelectorAll<HTMLTextAreaElement>('textarea[data-composer-for]')];
   (boxes.find((box) => box.dataset.composerFor === agent) ?? boxes[0])?.focus();
