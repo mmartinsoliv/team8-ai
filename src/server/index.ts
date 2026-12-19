@@ -171,16 +171,18 @@ interface ModeFacts { observedMode?: SessionMode; plannedMode?: DecidedMode }
  * none while nothing has been read yet.
  * `facts` are read off `session` itself, which has no row once it has ended. A
  * fork of a live lead has a row flagged beside that lead's; only `session`'s is
- * this frame's. A re-keyed team's lead id has no row, so its team's stands in.
+ * this frame's. A re-keyed team's lead id has no row, so the row of `team`, the
+ * team on the frame, stands in.
  */
 function modesOnFrame(
   state: TeamState,
   runs: readonly WorkflowRun[],
   rows: SessionRow[] | undefined,
   session: string | undefined,
+  team: string | undefined,
   facts: ModeFacts,
 ): Pick<TeamState, 'observedMode' | 'plannedMode' | 'sessions'> {
-  const row = rows?.find((r) => r.current && r.id === session) ?? rows?.find((r) => r.current);
+  const row = rows?.find((r) => r.current && r.id === session) ?? (team ? rows?.find((r) => r.current && r.team === team) : undefined);
   const plannedMode = row?.plannedMode ?? facts.plannedMode;
   const known = row || facts.observedMode || state.agents.length > 0 || runs.length > 0;
   if (!known) return { plannedMode, ...(rows ? { sessions: rows } : {}) };
@@ -325,7 +327,7 @@ export async function main(argv: string[]): Promise<number> {
       ...(leadSessionId ? { harness: parseSessionKey(leadSessionId).harness } : {}),
       harnesses: registry.infos,
       mode: modeOf(team.agents.length, workflows),
-      ...modesOnFrame(team, workflows, rows, currentSession || leadSessionId, leadFacts),
+      ...modesOnFrame(team, workflows, rows, currentSession || leadSessionId, currentTeam, leadFacts),
       switching,
       leadReachable: leadSessionId !== undefined && outbox.reachable(leadSessionId),
       watching,
@@ -448,8 +450,8 @@ export async function main(argv: string[]): Promise<number> {
    */
   interface Secondary {
     hub: StreamHub;
-    /** Reads its session's facts again, then publishes. */
-    refresh(): Promise<void>;
+    /** Reads its session's facts again, then publishes. `read` is the caller's own read of the sessions. */
+    refresh(read?: SessionFacts): Promise<void>;
     close(): void;
   }
   const secondaries = new Map<string, Promise<Secondary | null>>();
@@ -480,7 +482,7 @@ export async function main(argv: string[]): Promise<number> {
         // marks its picker row from these.
         watching: { kind: 'session', id: sessionId },
         leadReachable: false,
-        ...modesOnFrame(state, workflows, liveRows && markCurrent(liveRows, sessionId, team?.name ?? ''), about, ownFacts),
+        ...modesOnFrame(state, workflows, liveRows && markCurrent(liveRows, sessionId, team?.name ?? ''), about, team?.name, ownFacts),
       };
     };
     const secHub = createStream(snapshot);
@@ -504,9 +506,9 @@ export async function main(argv: string[]): Promise<number> {
     await secIngest.sweep();
     return {
       hub: secHub,
-      async refresh() {
+      async refresh(read) {
         try {
-          ownFacts = await leadFactsOf(about);
+          ownFacts = await leadFactsOf(about, 1, read);
         } catch (err) {
           logError(`read ${about}`, err);
         }
@@ -921,6 +923,8 @@ export async function main(argv: string[]): Promise<number> {
     // A switch that landed while the reads above awaited has set its own facts;
     // these are the previous target's, and the rows' `current` flags with them.
     if (gen !== generation) return;
+    // A session with no row, headless or ended, can still learn something.
+    const learned = JSON.stringify(facts) !== JSON.stringify(leadFacts);
     leadFacts = facts;
 
     // With no Claude session running there is nothing to observe, and the
@@ -939,7 +943,9 @@ export async function main(argv: string[]): Promise<number> {
       liveRowsJson = json;
       hub.publish();
       // The read-only tabs draw the same rows, and one of them may have lost its own.
-      for (const pending of secondaries.values()) void pending.then((sec) => sec?.refresh(), () => {});
+      for (const pending of secondaries.values()) void pending.then((sec) => sec?.refresh(walk?.sessions), () => {});
+    } else if (learned) {
+      hub.publish();
     }
 
     // A select can claim `switching` and move the watch while the reads above
