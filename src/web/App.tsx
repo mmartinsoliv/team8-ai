@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './theme.css';
 import { buildCast } from '../shared/cast';
 import type { Agent } from '../shared/domain';
+import type { HarnessInfo } from '../shared/harness';
 import { wallOrder as rosterOrder } from '../shared/roster';
 import { postJson } from './api';
 import { Panel } from './chrome/Panel';
@@ -15,6 +16,7 @@ import { PendingQuestionsContext } from './components/Composer';
 import { DiffModal } from './components/DiffModal';
 import { StopContext } from './components/StopButton';
 import { CastContext } from './state/useCast';
+import { HarnessesContext } from './state/useHarnesses';
 import { useKeyboard } from './state/useKeyboard';
 import { SettingsContext, useSettings } from './state/useSettings';
 import { useSpendSamples } from './state/useSpendSamples';
@@ -38,6 +40,8 @@ import { Workflow } from './views/Workflow';
 
 // "Chat about this" hands the operator to the composer of whoever asked, or to
 // the one composer there is; workflow mode has none, and nothing takes focus.
+const NO_HARNESSES: readonly HarnessInfo[] = [];
+
 function focusComposer(agent: string): void {
   const boxes = [...document.querySelectorAll<HTMLTextAreaElement>('textarea[data-composer-for]')];
   (boxes.find((box) => box.dataset.composerFor === agent) ?? boxes[0])?.focus();
@@ -338,6 +342,7 @@ export function App() {
       : ((state.watching?.kind === 'session' ? state.watching.id : state.sessions?.find((r) => r.current)?.id) ?? null);
     return (
       <>
+        <HarnessesContext.Provider value={state.harnesses ?? NO_HARNESSES}>
         <SwitchContext.Provider value={switchState}>
           <div className="console" style={appearance.vars} data-motion={appearance.settings.motion ? 'on' : 'off'}>
             <Sessions
@@ -350,6 +355,7 @@ export function App() {
             />
           </div>
         </SwitchContext.Provider>
+        </HarnessesContext.Provider>
         {splash}
       </>
     );
@@ -370,6 +376,7 @@ export function App() {
   if (run) {
     return (
       <>
+      <HarnessesContext.Provider value={state.harnesses ?? NO_HARNESSES}>
       <SettingsContext.Provider value={appearance.settings}>
       <WatchContext.Provider value={watchState}>
       <SwitchContext.Provider value={switchState}>
@@ -389,6 +396,9 @@ export function App() {
           subagents={state.subagents}
           build={state.build}
           sessions={state.sessions ?? []}
+          harness={state.harness}
+          observedMode={state.observedMode}
+          plannedMode={state.plannedMode}
         />
         <QuestionModal
           item={question}
@@ -402,6 +412,7 @@ export function App() {
       </SwitchContext.Provider>
       </WatchContext.Provider>
       </SettingsContext.Provider>
+      </HarnessesContext.Provider>
       {splash}
       </>
     );
@@ -409,6 +420,7 @@ export function App() {
 
   return (
     <>
+    <HarnessesContext.Provider value={state.harnesses ?? NO_HARNESSES}>
     <StopContext.Provider value={stopControl}>
     <SettingsContext.Provider value={appearance.settings}>
     <CastContext.Provider value={cast}>
@@ -601,6 +613,7 @@ export function App() {
     </CastContext.Provider>
     </SettingsContext.Provider>
     </StopContext.Provider>
+    </HarnessesContext.Provider>
     {splash}
     </>
   );

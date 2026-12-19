@@ -116,10 +116,10 @@ it('renders the mark and the team name, the wordmark itself heard not seen', () 
   // The mark is the way to the page with every session, and its own name must
   // not leak into the trigger's.
   expect(screen.getByRole('button', { name: 'all sessions' })).toBe(screen.getByTestId('bar-wordmark'));
-  expect(screen.getByTestId('team-trigger')).toHaveAccessibleName('team8-ai session-98b0b4a7');
+  expect(screen.getByTestId('team-trigger')).toHaveAccessibleName('team8-ai claude · teammates session-98b0b4a7');
   // The wordmark is the same word in every shell now, so the badge beside it is
   // what says which of the four this is (canvas 4a).
-  expect(screen.getByTestId('team-mode').textContent).toBe('teammates');
+  expect(screen.getByTestId('session-mode').textContent).toBe('teammates');
   // The pill is gone: agent teams are not experimental any more, and this bar
   // is the one place where every pixel has to be paid for.
   expect(screen.queryByText('experimental')).toBeNull();
@@ -271,7 +271,7 @@ it('makes the team name the control that opens the team list', () => {
       appearance={APPEARANCE}
     />,
   );
-  const trigger = screen.getByRole('button', { name: 'team8-ai session-98b0b4a7' });
+  const trigger = screen.getByRole('button', { name: 'team8-ai claude · teammates session-98b0b4a7' });
   expect(trigger.getAttribute('aria-haspopup')).toBe('listbox');
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
 

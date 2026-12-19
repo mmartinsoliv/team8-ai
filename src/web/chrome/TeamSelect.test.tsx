@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { FIXTURE_NOW, sampleSessions } from '../test/state-fixture';
+import { FIXTURE_NOW, SAMPLE_HARNESSES, sampleSessions } from '../test/state-fixture';
+import { HarnessesContext } from '../state/useHarnesses';
 import { SwitchContext, type SwitchOutcome } from '../state/useSwitch';
 import { WatchContext, type WatchState } from '../state/useWatch';
 import { TeamSelect, type TeamSelectProps } from './TeamSelect';
@@ -43,7 +44,9 @@ function renderSelect(props: Partial<TeamSelectProps> = {}, watch: Partial<Watch
     return (
       <SwitchContext.Provider value={{ switchTo, openSessions }}>
         <WatchContext.Provider value={watchValue}>
-          <TeamSelect {...all} {...extra} />
+          <HarnessesContext.Provider value={SAMPLE_HARNESSES}>
+            <TeamSelect {...all} {...extra} />
+          </HarnessesContext.Provider>
         </WatchContext.Provider>
       </SwitchContext.Provider>
     );
@@ -203,4 +206,40 @@ it('leaves Enter on a button of the panel to that button, not to the cursor row'
   fireEvent.keyDown(screen.getByTestId('team-list'), { key: 'ArrowDown' });
   fireEvent.keyDown(screen.getByTestId('folder-chip'), { key: 'Enter' });
   expect(switchTo).not.toHaveBeenCalled();
+});
+
+const everyFolder = () => SESSIONS.map((r) => ({ ...r, folder: '/Users/dev/code/octo' }));
+
+it('labels every row with its harness and mode, a bare session included', () => {
+  renderSelect({ sessions: everyFolder() });
+  expect(screen.getAllByTestId('session-badge').map((el) => el.textContent)).toEqual([
+    'claude · teammates', 'claude · subagents', 'claude · solo',
+  ]);
+});
+
+it('writes a plan after the title only on a row doing something else', () => {
+  renderSelect({
+    sessions: everyFolder().map((r) => ({ ...r, plannedMode: 'teammates' as const })),
+  });
+  const notes = screen.getAllByRole('option').map((row) => within(row).queryByTestId('planned-mode')?.textContent);
+  expect(notes).toEqual([undefined, 'planned teammates', 'planned teammates']);
+});
+
+it('labels the trigger, and says a differing plan in its name and its tooltip', () => {
+  renderSelect({ open: false, harness: 'claude', mode: 'solo', plannedMode: 'teammates' });
+  const trigger = screen.getByTestId('team-trigger');
+  expect(within(trigger).getByTestId('session-badge')).toHaveTextContent('claude · solo');
+  expect(trigger).toHaveAttribute('title', 'planned teammates');
+  expect(trigger).toHaveAccessibleName(/claude · solo planned teammates session-98b0b4a7/);
+});
+
+it('drops the label while no session is selected', () => {
+  renderSelect({ open: false, harness: 'claude', mode: 'teammates' }, { dismissed: true });
+  expect(screen.queryByTestId('session-badge')).toBeNull();
+});
+
+it('draws the harness alone on a frame that has no mode yet', () => {
+  renderSelect({ open: false, harness: 'claude' });
+  expect(screen.getByTestId('team-trigger')).toHaveTextContent('claude');
+  expect(screen.queryByTestId('session-mode')).toBeNull();
 });

@@ -10,6 +10,7 @@ import type {
   TeamState,
 } from '../../shared/domain';
 import type { TokenSplit } from '../../shared/cost';
+import type { HarnessInfo } from '../../shared/harness';
 
 const OPUS = { contextLimit: 1_000_000, compactAt: 967_000 };
 const HAIKU = { contextLimit: 200_000, compactAt: 167_000 };
@@ -103,6 +104,17 @@ export function sampleMail(): MailMessage[] {
   ];
 }
 
+export const SAMPLE_HARNESSES: HarnessInfo[] = [
+  {
+    id: 'claude',
+    label: 'claude',
+    capabilities: {
+      teams: true, workflows: true, messaging: true, approvals: true, tasks: true,
+      tokenUsage: true, cost: true, exactTimestamps: true, brief: true,
+    },
+  },
+];
+
 export function sampleTeamState(): TeamState {
   const agents: Agent[] = config.members.map((m) => {
     const t = TUNING[m.name];
@@ -165,6 +177,8 @@ export function sampleTeamState(): TeamState {
     mail: sampleMail(),
     needsYou: [],
     readOnly: false,
+    harness: 'claude',
+    harnesses: SAMPLE_HARNESSES,
     observedMode: 'teammates',
     sessions: sampleSessions(),
   };

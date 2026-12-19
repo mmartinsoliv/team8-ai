@@ -704,6 +704,7 @@ it('draws workflow mode instead of the team shell when the frame says so', () =>
       ...sampleTeamState(),
       agents: [],
       mode: 'workflow',
+      observedMode: 'workflow',
       workflows: [
         {
           runId: 'wf_d36b25c0-f96',
@@ -720,7 +721,7 @@ it('draws workflow mode instead of the team shell when the frame says so', () =>
     }),
   );
 
-  expect(screen.getByTestId('team-mode').textContent).toBe('workflow');
+  expect(screen.getByTestId('session-mode').textContent).toBe('workflow');
   expect(screen.getByTestId('workflow-run')).toBeTruthy();
   // The shell is the shared one, so the way out of a run and the way to the
   // theme are both still on screen.
@@ -869,7 +870,7 @@ it('stays in the team shell when a roster exists, runs or not', () => {
     MockEventSource.last().emit('snapshot', { ...sampleTeamState(), mode: 'team', workflows: [] }),
   );
 
-  expect(screen.getByTestId('team-mode').textContent).toBe('teammates');
+  expect(screen.getByTestId('session-mode').textContent).toBe('teammates');
 });
 
 const RUNS = [
@@ -911,7 +912,8 @@ it('draws the run named in the URL even when the frame says team', () => {
     }),
   );
 
-  expect(screen.getByTestId('team-mode').textContent).toBe('workflow');
+  // The screen shows the run; the session is still a team.
+  expect(screen.getByTestId('session-mode').textContent).toBe('teammates');
   expect(screen.getByTestId('wf-identity').textContent).toContain('first-pass');
 });
 
@@ -928,7 +930,7 @@ it('goes back to the team the run was running beside', () => {
 
   fireEvent.click(screen.getByTestId('run-trigger'));
   fireEvent.click(screen.getByTestId('run-back-to-team'));
-  expect(screen.getByTestId('team-mode').textContent).toBe('teammates');
+  expect(screen.getByTestId('session-mode').textContent).toBe('teammates');
   expect(window.location.search).not.toContain('run=');
 });
 
@@ -1124,7 +1126,7 @@ it('gives a solo session the canvas two-figure bar, not the team figures', async
 it('badges a session with a tree subagents, and a bare one solo', async () => {
   const { rerender } = render(<App />);
   act(() => MockEventSource.last().emit('snapshot', soloState()));
-  expect(screen.getByTestId('team-mode').textContent).toBe('subagents');
+  expect(screen.getByTestId('session-mode').textContent).toBe('subagents');
   cleanup();
   // The first snapshot wrote `/s/<lead>` into the path; a fresh open, not a
   // reload, is what the second mount is about.
@@ -1133,7 +1135,7 @@ it('badges a session with a tree subagents, and a bare one solo', async () => {
   // Nothing has spawned, and the label says so rather than leaving a gap.
   render(<App />);
   act(() => MockEventSource.last().emit('snapshot', bareState()));
-  expect(screen.getByTestId('team-mode').textContent).toBe('solo');
+  expect(screen.getByTestId('session-mode').textContent).toBe('solo');
   void rerender;
 });
 
@@ -1399,4 +1401,15 @@ it('watches a dismissed session again when it is picked on the sessions page', a
   expect(screen.queryByTestId('sessions')).toBeNull();
   expect(screen.queryByTestId('left-session-heading')).toBeNull();
   expect(screen.getByTestId('wall')).toBeTruthy();
+});
+
+it('says the same harness and mode in the header, the picker and the sessions page', async () => {
+  stubFetch();
+  render(<App />);
+  act(() => MockEventSource.last().emit('snapshot', sampleTeamState()));
+  const header = within(screen.getByTestId('team-trigger')).getByTestId('session-badge').textContent;
+  expect(header).toBe('claude · teammates');
+  fireEvent.click(screen.getByTestId('team-trigger'));
+  const current = screen.getByTestId('team-list').querySelector('[aria-selected="true"]') as HTMLElement;
+  expect(within(current).getByTestId('session-badge').textContent).toBe(header);
 });

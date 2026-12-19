@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import type { SessionRow } from '../../shared/domain';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import type { DecidedMode, SessionRow } from '../../shared/domain';
+import type { HarnessId } from '../../shared/harness';
+import type { SessionMode } from '../../shared/session-mode';
 import { diffStat, shortPath } from '../format';
 import { useSwitch } from '../state/useSwitch';
 import { useWatch } from '../state/useWatch';
+import { plannedNote, SessionBadge } from './SessionBadge';
 
 // Derived, not chosen: 2 border + 12 padding + 120.03 ("session-" + 8 hex at the
 // bar's 12.5px) + 6 gap + 6 caret. Fixed so a longer team name ellipsizes instead
@@ -24,6 +27,10 @@ const FOLDER_MENU_LEFT = '12px';
 // React state, so without persisting it here every navigation between them
 // reset the operator back to every folder on the next open.
 const FOLDER_KEY = 'console.folder';
+
+const VISUALLY_HIDDEN: CSSProperties = {
+  position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap',
+};
 
 /** The folder a pick stored — a bare absolute path, else nothing. */
 export function readStoredFolder(): string | null {
@@ -73,26 +80,6 @@ export function byRow(a: SessionRow, b: SessionRow): number {
   );
 }
 
-/**
- * The three session kinds the canvas knows, with the colours it gives them —
- * its own `KIND` table, transcribed. `subagents` is deliberately the quiet one:
- * a session with a subagent tree is still one operator's window, not a team.
- *
- * `solo` is ours. The canvas has no artboard for a window with nothing in it,
- * so it borrows the quietest pair rather than inventing a colour.
- */
-export const KIND_STYLE: Record<string, { color: string; edge: string }> = {
-  teammates: { color: 'var(--color-accent-300)', edge: 'var(--color-accent-700)' },
-  subagents: { color: 'var(--color-neutral-400)', edge: 'var(--color-neutral-700)' },
-  workflow: { color: 'var(--warn)', edge: 'var(--warn-edge)' },
-  solo: { color: 'var(--color-neutral-400)', edge: 'var(--color-neutral-700)' },
-};
-
-/** What KIND a row is. The server's answer, so every screen gives the same one. */
-export function kindOf(row: SessionRow): string {
-  return row.observedMode;
-}
-
 type Mark =
   | { kind: 'switching'; id: string; team?: string }
   | { kind: 'failed'; id: string }
@@ -126,14 +113,11 @@ export interface TeamSelectProps {
   current: string;
   /** What the operator called this session. Falls back to `current` when unnamed. */
   sessionName?: string;
-  /**
-   * What KIND of session this is — `teammates`, `subagents`, `solo`, `workflow`.
-   * Canvas `4a`/`6a`/`8a` all draw it as an outlined pill inside the trigger,
-   * ahead of the goal, and it is the only thing in the chrome that says which
-   * of the four shapes you are looking at. The wordmark used to carry it by
-   * reading `TEAM` or `RUN`, which could not name the other two.
-   */
-  mode?: string;
+  harness?: HarnessId;
+  /** The session's observed mode, `state.observedMode`. */
+  mode?: SessionMode;
+  /** Said only when it differs from `mode`. */
+  plannedMode?: DecidedMode;
   open: boolean;
   onOpenChange(open: boolean): void;
   now: number;
@@ -143,7 +127,7 @@ export interface TeamSelectProps {
   sessions: SessionRow[];
 }
 
-export function TeamSelect({ current, sessionName, mode, open, onOpenChange, switching, sessions }: TeamSelectProps) {
+export function TeamSelect({ current, sessionName, harness, mode, plannedMode, open, onOpenChange, switching, sessions }: TeamSelectProps) {
   const watch = useWatch();
   const { switchTo, openSessions } = useSwitch();
   const [cursor, setCursor] = useState(0);
@@ -159,6 +143,8 @@ export function TeamSelect({ current, sessionName, mode, open, onOpenChange, swi
   const rows = sessions.filter((r) => scope === null || r.folder === scope).sort(byRow);
   const cursorRow = rows[Math.min(cursor, rows.length - 1)];
   const folderSpan = scope ? 1 : folders.length;
+  const planned = plannedNote(mode, plannedMode);
+  const labelled = !watch.dismissed && (harness !== undefined || mode !== undefined);
 
   // The cursor lands on the row on screen each time the panel opens.
   useEffect(() => {
@@ -242,6 +228,7 @@ export function TeamSelect({ current, sessionName, mode, open, onOpenChange, swi
     const run = runOf(row);
     const rowMark = mark?.id === row.id ? mark.kind : isCurrent && !notWatching ? 'current' : null;
     const rowId = row.team ?? `session-${row.id.slice(0, 8)}`;
+    const rowPlanned = plannedNote(row.observedMode, row.plannedMode);
     return (
       <div
         key={row.id}
@@ -267,28 +254,8 @@ export function TeamSelect({ current, sessionName, mode, open, onOpenChange, swi
           >
             {row.busy ? '\u25cf' : '\u25cb'}
           </span>
-          {/* Canvas: every row leads with its kind, then the goal —
-              it is how the list tells the four shapes apart without
-              the operator having to read the counts on the line
-              below. Smaller than the trigger's badge (9px / 0 6px),
-              which is the canvas's own pair of sizes. A bare session
-              gets no pill. */}
-          {kindOf(row) !== 'solo' && (
-          <span
-            data-testid="team-kind"
-            style={{
-              color: KIND_STYLE[kindOf(row)].color,
-              fontSize: '9px',
-              border: `1px solid ${KIND_STYLE[kindOf(row)].edge}`,
-              borderRadius: 8,
-              padding: '0 6px',
-              whiteSpace: 'nowrap',
-              flex: 'none',
-            }}
-          >
-            {kindOf(row)}
-          </span>
-          )}
+          {/* Canvas: every row leads with what it is, then the goal. */}
+          <SessionBadge harness={row.harness} mode={row.observedMode} />
           <span
             data-testid="team-title"
             style={{
@@ -302,6 +269,11 @@ export function TeamSelect({ current, sessionName, mode, open, onOpenChange, swi
           >
             {row.title}
           </span>
+          {rowPlanned && (
+            <span data-testid="planned-mode" style={{ color: 'var(--color-neutral-600)', fontSize: '10px', whiteSpace: 'nowrap', flex: 'none' }}>
+              {rowPlanned}
+            </span>
+          )}
           <span style={{ flex: 1 }} />
           {rowMark && (
             <span
@@ -501,9 +473,9 @@ export function TeamSelect({ current, sessionName, mode, open, onOpenChange, swi
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls="team-list"
-        aria-labelledby="team-wordmark team-trigger-name"
+        aria-labelledby="team-wordmark team-trigger-kind team-trigger-name"
         disabled={switching}
-        title={switching ? 'switching session…' : undefined}
+        title={switching ? 'switching session…' : labelled ? planned : undefined}
         onClick={() => (open ? close() : onOpenChange(true))}
         style={{
           opacity: switching ? 0.5 : 1,
@@ -525,20 +497,11 @@ export function TeamSelect({ current, sessionName, mode, open, onOpenChange, swi
           borderRadius: 'var(--radius-sm)',
         }}
       >
-        {mode && (
-          <span
-            data-testid="team-mode"
-            style={{
-              color: (KIND_STYLE[mode] ?? KIND_STYLE.solo).color,
-              fontSize: 9.5,
-              border: `1px solid ${(KIND_STYLE[mode] ?? KIND_STYLE.solo).edge}`,
-              borderRadius: 8,
-              padding: '0 7px',
-              whiteSpace: 'nowrap',
-              flex: 'none',
-            }}
-          >
-            {mode}
+        {labelled && (
+          <span id="team-trigger-kind" style={{ flex: 'none' }}>
+            <SessionBadge harness={harness} mode={mode} size="trigger" />
+            {/* Heard, not drawn: the bar has no room for it, and the tooltip carries it. */}
+            {planned && <span style={VISUALLY_HIDDEN}>{planned}</span>}
           </span>
         )}
         <span
