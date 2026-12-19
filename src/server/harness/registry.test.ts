@@ -1,19 +1,27 @@
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { parseSessionKey } from '../../shared/harness';
 import type { Harness } from './contract';
-import { fakeHarness, harnessContract, liveRow, pastRow } from './contract.testkit';
+import { fakeHarness, fakeRecord, harnessContract, liveRow, pastRow } from './contract.testkit';
 import { createRegistry } from './registry';
 
 beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => {}));
 afterEach(() => vi.restoreAllMocks());
 
 harnessContract('the fake adapter', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fake-harness-'));
   const live = [] as ReturnType<typeof liveRow>[];
   const past = [] as ReturnType<typeof pastRow>[];
   return {
-    harness: fakeHarness(live, past),
+    harness: fakeHarness(live, past, dir),
     live: async () => (live.push(liveRow()), 'codex__live'),
     ended: async () => (past.push(pastRow()), 'codex__past'),
-    close: async () => {},
+    record: fakeRecord,
+    strange: '{"kind":"from-a-later-version"}\n',
+    write: (key, raw) => fs.appendFile(path.join(dir, `${parseSessionKey(key).id}.jsonl`), raw),
+    close: () => fs.rm(dir, { recursive: true, force: true }),
   };
 });
 

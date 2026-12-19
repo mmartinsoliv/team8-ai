@@ -3,7 +3,8 @@ import path from 'node:path';
 import { watchAppendOnly, type TailState } from '../../watch/tail';
 export type { TailState };
 import { readJsonSafe, watchJsonTree } from '../../watch/jsonfile';
-import type { Store, StoredEvent } from '../../store';
+import type { StoredEvent } from '../../store';
+import type { EventSink } from '../contract';
 import type { AgentUsageTotals, SubagentPayload, TaskPayload, TaskRemovedPayload, TranscriptPayload } from '../../project';
 import {
   digestOf,
@@ -385,7 +386,7 @@ function teammateIdentityOf(
   return undefined;
 }
 
-export function startFileIngest(store: Store, config: IngestConfig): FileIngest {
+export function startFileIngest(store: EventSink, config: IngestConfig): FileIngest {
   const { paths } = config;
   const leadName = config.leadName ?? 'team-lead';
   let teamName = config.teamName;

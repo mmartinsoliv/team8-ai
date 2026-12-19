@@ -1,16 +1,53 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseSessionKey, sessionKey } from '../../shared/harness';
-import type { Harness } from './contract';
+import { toTranscriptLines } from '../../shared/transcript';
+import type { TranscriptPayload } from '../project';
+import type { StoredEvent } from '../store';
+import type { EventSink, Harness, ResumeMarker } from './contract';
 
-export { fakeHarness, liveRow, pastRow } from './fake.testkit';
+export { fakeHarness, fakeRecord, liveRow, pastRow } from './fake.testkit';
 
 export interface HarnessWorld {
   harness: Harness;
   /** Makes one session run, or end, and answers with its key. Each is called at most once. */
   live(): Promise<string>;
   ended(): Promise<string>;
+  /** One line of a session's history in this harness's own shape, in which the agent says `text`. */
+  record(text: string): string;
+  /** A line of a kind no version of the adapter knows. */
+  strange: string;
+  /** Appends to a session's history exactly as given. */
+  write(key: string, raw: string): Promise<void>;
   close(): Promise<void>;
 }
+
+/** Opens a session into memory. `said` counts every event, so a record read twice shows twice. */
+async function follow(harness: Harness, key: string | undefined, marker?: ResumeMarker) {
+  const events: StoredEvent[] = [];
+  const sink: EventSink = {
+    append(kind, payload, agent) {
+      const ev: StoredEvent = { seq: events.length + 1, ts: Date.now(), kind, agent, payload };
+      events.push(ev);
+      return ev;
+    },
+    replay: () => [...events],
+  };
+  const target = key === undefined ? undefined : await harness.look().resolve(key);
+  const feed = harness.open(target, sink, { marker });
+  await feed.load();
+  const transcripts = () => events.filter((e) => e.kind === 'transcript').map((e) => e.payload as TranscriptPayload);
+  const said = () =>
+    transcripts()
+      .flatMap((p) => p.records)
+      .flatMap((r) => toTranscriptLines(r).map((l) => l.text))
+      .filter((text) => text.startsWith('said '));
+  /** Reads the session's own agent, and so waits for any read of it already running. */
+  const readNow = () => feed.activity(transcripts()[0].agent);
+  return { feed, said, readNow };
+}
+
+const arrives = (said: () => string[], texts: string[]) =>
+  vi.waitFor(() => expect(said()).toEqual(texts), { timeout: 5000, interval: 25 });
 
 /** What every adapter has to get right, whatever its files look like. */
 export function harnessContract(name: string, open: () => Promise<HarnessWorld>): void {
@@ -83,6 +120,78 @@ export function harnessContract(name: string, open: () => Promise<HarnessWorld>)
         const key = await live();
         const { look } = await harness.listLive('');
         expect(await look.resolve(key)).toMatchObject({ key, known: true });
+      }));
+
+    it('loads what was said before it was opened, then follows, each record once', () =>
+      inWorld(async ({ harness, live, write, record }) => {
+        const key = await live();
+        await write(key, record('said one'));
+        const { feed, said, readNow } = await follow(harness, key);
+        try {
+          expect(said()).toEqual(['said one']);
+          await write(key, record('said two'));
+          await arrives(said, ['said one', 'said two']);
+          await write(key, record('said three'));
+          await readNow();
+          expect(said()).toEqual(['said one', 'said two', 'said three']);
+          await feed.load();
+          await feed.activity('nobody');
+          expect(said()).toEqual(['said one', 'said two', 'said three']);
+        } finally {
+          feed.close();
+        }
+      }));
+
+    it('ignores a record it does not know, and waits for a half-written one', () =>
+      inWorld(async ({ harness, live, write, record, strange }) => {
+        const key = await live();
+        await write(key, strange + record('said one'));
+        const { feed, said, readNow } = await follow(harness, key);
+        try {
+          expect(said()).toEqual(['said one']);
+          const next = record('said two');
+          await write(key, next.slice(0, 20));
+          // The half must have been read, or the next line proves nothing.
+          await readNow();
+          expect(said()).toEqual(['said one']);
+          await write(key, next.slice(20));
+          await arrives(said, ['said one', 'said two']);
+        } finally {
+          feed.close();
+        }
+      }));
+
+    it('reads nothing written after it closed, and reads on from its marker when opened again', () =>
+      inWorld(async ({ harness, live, write, record }) => {
+        const key = await live();
+        await write(key, record('said one'));
+        const first = await follow(harness, key);
+        const marker = first.feed.close();
+        // A read running at close may still write, and the caller fences that.
+        // It ends here, so it cannot reach the record below.
+        await first.readNow();
+        await write(key, record('said two'));
+
+        const second = await follow(harness, key, marker);
+        try {
+          expect(second.said()).toEqual(['said two']);
+          // A feed that did not stop would read it when asked, or by itself
+          // within this wait, which is longer than any adapter polls.
+          await first.feed.load();
+          await first.readNow();
+          await new Promise((r) => setTimeout(r, 400));
+          expect(first.said()).toEqual(['said one']);
+          expect(second.said()).toEqual(['said two']);
+        } finally {
+          second.feed.close();
+        }
+      }));
+
+    it('opens with nothing to show', () =>
+      inWorld(async ({ harness }) => {
+        const { feed, said } = await follow(harness, undefined);
+        expect(said()).toEqual([]);
+        feed.close();
       }));
   });
 }

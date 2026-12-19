@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,6 +31,14 @@ async function world() {
       return transcript(LIVE, entrypoint);
     },
     ended: () => transcript(ENDED),
+    record: (text: string) =>
+      `${JSON.stringify({
+        type: 'assistant', uuid: randomUUID(), timestamp: new Date().toISOString(), cwd: CWD,
+        message: { role: 'assistant', content: [{ type: 'text', text }] },
+      })}\n`,
+    strange: `${JSON.stringify({ type: 'from-a-later-version', payload: { a: 1 } })}\n`,
+    write: (id: string, raw: string) =>
+      fs.appendFile(path.join(projects, CWD.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`), raw),
     close: () => fs.rm(dir, { recursive: true, force: true }),
   };
 }
@@ -257,6 +266,29 @@ it('hands over the script of a run already shown, and of no other', async () => 
     expect(await w.harness.workflowScript!(LIVE, 'wf_1', new Set())).toBeNull();
     expect(await w.harness.workflowScript!('nobody', 'wf_1', new Set(['wf_1']))).toBeNull();
   } finally {
+    await w.close();
+  }
+});
+
+it('reports the team a console started on nothing sees formed, and the real lead of a re-keyed one', async () => {
+  const w = await world();
+  const changes: { team?: string; session: string }[] = [];
+  const sink = { append: () => ({ seq: 0, ts: 0, kind: 'roster' as const, payload: {} }), replay: () => [] };
+  const feed = w.harness.open(undefined, sink, { onTarget: (t) => changes.push(t) });
+  try {
+    await feed.load();
+    expect(changes).toEqual([]);
+    await w.live();
+    const subagents = path.join(w.dir, 'projects', CWD.replace(/[^a-zA-Z0-9]/g, '-'), LIVE, 'subagents');
+    await fs.mkdir(subagents, { recursive: true });
+    await fs.writeFile(path.join(subagents, 'agent-aa1-1111111111111111.meta.json'), JSON.stringify({
+      agentType: 'a1', description: 'x', name: 'a1', spawnDepth: 0, model: 'm', taskKind: 'in_process_teammate', teamName: 'session-formed',
+    }));
+    await putTeam(w.dir, 'session-formed', 'no-such-session');
+    await feed.load();
+    await vi.waitFor(() => expect(changes).toEqual([{ team: 'session-formed', session: 'no-such-session' }, { session: LIVE }]), { timeout: 5000 });
+  } finally {
+    feed.close();
     await w.close();
   }
 });

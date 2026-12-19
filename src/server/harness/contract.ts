@@ -1,6 +1,7 @@
 import type { DecidedMode, PastSession, SessionRow } from '../../shared/domain';
 import type { HarnessInfo } from '../../shared/harness';
 import type { SessionMode } from '../../shared/session-mode';
+import type { Store } from '../store';
 
 /** What a session opens as. Every session id here is a session key. */
 export interface SessionTarget {
@@ -47,6 +48,31 @@ export interface LiveListing {
 
 export interface WorkflowScript { source: 'as-executed' | 'snapshot'; path: string; script: string }
 
+/** Where a feed writes, and what the target's log already holds: a deleted task is found by comparing. */
+export type EventSink = Pick<Store, 'append' | 'replay'>;
+
+/** Where a feed stopped reading. Only the adapter that made it knows what is inside. */
+export type ResumeMarker = unknown;
+
+export interface OpenOptions {
+  /** What the last feed of this same target left on close. Its events must still be in the log. */
+  marker?: ResumeMarker;
+  /**
+   * The target turned out to be another one: a team formed after the start, or
+   * the real lead of a re-keyed team. Without `team`, only the session changes.
+   */
+  onTarget?(changed: { team?: string; session: string }): void;
+}
+
+export interface Feed {
+  /** Reads the history; resolves when it is in the sink. */
+  load(): Promise<void>;
+  /** Reads that agent now: a hook is proof it just did something. An unknown agent is a no-op. */
+  activity(agent: string): Promise<void>;
+  /** Stops. Work in flight may still write, so a caller that moves on fences its sink. */
+  close(): ResumeMarker;
+}
+
 /**
  * What the server asks of a coding agent it can show. Hooks and controls join
  * as each moves behind an adapter (#5, #6).
@@ -63,6 +89,8 @@ export interface Harness {
   look(): Look;
   /** What a console shows at start. A named team comes first, and may not be written yet. */
   initial(asked: { team?: string; session?: string }): Promise<SessionTarget | undefined>;
+  /** Follows `target`. Without one, waits for the first team formed from now on. */
+  open(target: SessionTarget | undefined, sink: EventSink, options?: OpenOptions): Feed;
   /** A run's script. `known` are the runs already shown: `runId` comes from the browser. */
   workflowScript?(session: string, runId: string, known: ReadonlySet<string>): Promise<WorkflowScript | null>;
 }

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { Store } from '../../store';
+import type { EventSink } from '../contract';
 import { parseLine, type TranscriptRecord } from '../../../shared/transcript';
 import {
   emptyWorkflowUsageFold,
@@ -82,7 +82,7 @@ export interface WorkflowUsageIngest {
 }
 
 export function createWorkflowUsageIngest(
-  store: Store,
+  store: Pick<EventSink, 'append'>,
   inScope: (sessionId: string) => boolean,
 ): WorkflowUsageIngest {
   // runId -> what has been read for it, and the session that owns it. Folded

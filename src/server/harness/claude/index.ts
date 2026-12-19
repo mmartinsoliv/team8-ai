@@ -4,6 +4,7 @@ import type { Harness } from '../contract';
 import {
   listLive, listPast, readSessions, sessionProjectDir, workflowScriptOf, type SessionFacts, type TeamWalk,
 } from './discovery';
+import { startFileIngest, type FileIngest } from './files';
 import { createLook, type ClaudeRoots } from './look';
 
 export interface ClaudeOptions {
@@ -76,6 +77,20 @@ export function createClaudeHarness({ home, cwd }: ClaudeOptions): ClaudeHarness
         return { key: team, team, session: session ?? '', about: session ?? '', members: 1, known: false };
       }
       return session ? look.resolve(session) : look.preferred('');
+    },
+    open(target, sink, { marker, onTarget } = {}) {
+      const ingest = startFileIngest(sink, {
+        paths: roots,
+        teamName: target?.team,
+        leadSessionId: target?.session || undefined,
+        sessionOnly: target !== undefined && target.team === undefined,
+        // Every team on disk was judged before this target was chosen.
+        adoptExistingTeams: false,
+        ...(marker as ReturnType<FileIngest['close']> | undefined),
+        onTeam: ({ teamName, leadSessionId }) => onTarget?.({ team: teamName, session: leadSessionId }),
+        onLeadSession: (session) => onTarget?.({ session }),
+      });
+      return { load: ingest.sweep, activity: ingest.drainAgent, close: ingest.close };
     },
     async workflowScript(session, runId, known) {
       const { cwds } = await readSessions(roots.sessions);

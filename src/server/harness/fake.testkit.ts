@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { PastSession, SessionRow } from '../../shared/domain';
 import { parseSessionKey } from '../../shared/harness';
@@ -10,6 +11,11 @@ export const liveRow = (over: Partial<SessionRow> = {}): SessionRow => ({
 export const pastRow = (over: Partial<PastSession> = {}): PastSession => ({
   id: 'codex__past', harness: 'codex', title: 'past', observedMode: 'solo', folder: '/code/app', resumeFrom: '/code/app', endedAt: 1, ...over,
 });
+
+export const FAKE_AGENT = 'codex';
+export const fakeRecord = (text: string): string => `${JSON.stringify({ kind: 'say', text })}\n`;
+
+const FAKE_POLL_MS = 50;
 
 /** An adapter over two arrays, and `dir` for what its sessions said. Replace a method to make it fail. */
 export function fakeHarness(live: SessionRow[] = [], past: PastSession[] = [], dir = ''): Harness {
@@ -40,5 +46,41 @@ export function fakeHarness(live: SessionRow[] = [], past: PastSession[] = [], d
     listPast: async () => [...past],
     look: () => look,
     initial: async ({ session }) => (session ? look.resolve(session) : undefined),
+    open(target, sink, { marker } = {}) {
+      let offset = (marker as number | undefined) ?? 0;
+      let closed = false;
+      // Synchronous, so two reads never overlap.
+      const read = () => {
+        if (closed || !target || dir === '' || !existsSync(fileOf(target.session))) return;
+        const unread = readFileSync(fileOf(target.session)).subarray(offset);
+        const whole = unread.subarray(0, unread.lastIndexOf('\n') + 1);
+        offset += whole.length;
+        const records = whole
+          .toString('utf8')
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as { kind: string; text?: string })
+          .filter((r) => r.kind === 'say')
+          // A new uuid each read: the projection drops a repeated one, which would hide a record read twice.
+          .map((r) => ({
+            type: 'assistant',
+            uuid: randomUUID(),
+            timestamp: new Date().toISOString(),
+            message: { role: 'assistant', content: [{ type: 'text', text: r.text }] },
+          }));
+        if (records.length > 0) sink.append('transcript', { agent: FAKE_AGENT, records }, FAKE_AGENT);
+      };
+      const timer = setInterval(read, FAKE_POLL_MS);
+      timer.unref();
+      return {
+        load: async () => read(),
+        activity: async () => read(),
+        close: () => {
+          closed = true;
+          clearInterval(timer);
+          return offset;
+        },
+      };
+    },
   };
 }
