@@ -11,7 +11,9 @@ pr: <url, at close>
 - spec rounds with the user: 1 (approach, two design sections, spec approved as written)
 
 ## Plan
-- plan: <at the end of planning>
+- plan: written by the lead · self-review fixes: 4 (frame field names and the subagent call in the browser check; two spec lines: what the sink gives back, what `preferred` answers)
+- tasks: 6 · tracks: 1 · waves: 1 · peak: 1 at once · mode: subagents — the user's choice, as recommended — six tasks in one serial line
+- estimate: ≈$12.20 (1.15 + 1.75 + 3.05 + 1.15 + 3.95 + 1.15)
 
 ## Run
 - <at close>

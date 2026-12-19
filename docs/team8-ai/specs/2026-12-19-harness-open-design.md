@@ -41,7 +41,8 @@ One read of the harness's files, answering several questions without reading the
   only by folder is never opened.
 - `resolveTeam(name)`: the target of a team picked by name, or the message that says why it cannot be opened: no such
   team, or a config that is missing or unreadable.
-- `preferred(current)`: the team `auto` should show now, or nothing to stay put.
+- `preferred(current)`: the team `auto` should show now, which is the current one while it still counts. Nothing when
+  there is none.
 - `facts(session, members)`: session name, branch, observed mode and planned mode.
 
 `look()` takes a fresh one. `listLive` also returns the look it was made from, so a follower tick still reads the
@@ -49,7 +50,8 @@ folders once. `lastWalk()` goes away.
 
 ### Open
 
-`open(target, sink, options)` starts following a target and returns a feed. `sink` takes the store's events.
+`open(target, sink, options)` starts following a target and returns a feed. `sink` takes the store's
+events, and gives back what the target's log already holds, which is how a deleted task is noticed.
 
 - With no target, it waits for the first team formed after it started, as a console started before any team does now.
 - `load()`: reads the history, and resolves when it is in the sink.
