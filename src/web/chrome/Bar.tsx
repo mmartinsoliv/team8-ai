@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { BuildInfo } from '../../shared/domain';
 import type { SettingsStore } from '../state/useSettings';
+import { useSwitch } from '../state/useSwitch';
 import { ConfigMenu } from './ConfigMenu';
 import { Logo } from './Logo';
 
@@ -138,6 +139,7 @@ export interface BarProps<T extends string> {
 export function Bar<T extends string>({
   wordmark, picker, views, view, onViewChange, labelOf, metrics, metricRank, appearance, build, dimmed,
 }: BarProps<T>) {
+  const { openSessions } = useSwitch();
   const [configOpen, setConfigOpen] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
   const fitted = useFittedCount(metrics.length, bar);
@@ -161,10 +163,15 @@ export function Bar<T extends string>({
       {/* The id is half of the picker trigger's accessible name — TeamSelect
           names itself `team-wordmark team-trigger-name`. The word itself stays
           for that name, just not on screen: the mark alone reads as the brand
-          once it is on every teammate's portrait and the favicon too. */}
-      <span
-        id="team-wordmark"
+          once it is on every teammate's portrait and the favicon too. The mark
+          leads to `/sessions`; the id sits on the word, not on the button, so
+          the trigger's name does not pick up the button's. */}
+      <button
+        type="button"
         data-testid="bar-wordmark"
+        aria-label="all sessions"
+        title="all sessions"
+        onClick={openSessions}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -175,6 +182,7 @@ export function Bar<T extends string>({
       >
         <Logo size={20} />
         <span
+          id="team-wordmark"
           style={{
             position: 'absolute',
             width: 1,
@@ -189,7 +197,7 @@ export function Bar<T extends string>({
         >
           {wordmark}
         </span>
-      </span>
+      </button>
       {picker}
 
       <div

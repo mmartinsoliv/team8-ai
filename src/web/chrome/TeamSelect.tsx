@@ -149,7 +149,7 @@ export interface TeamSelectProps {
 
 export function TeamSelect({ current, sessionName, mode, open, onOpenChange, switching, sessions }: TeamSelectProps) {
   const watch = useWatch();
-  const { switchTo } = useSwitch();
+  const { switchTo, openSessions } = useSwitch();
   const [cursor, setCursor] = useState(0);
   const [mark, setMark] = useState<Mark | null>(null);
   const [picked, setPicked] = useState(readStoredFolder);
@@ -466,6 +466,8 @@ export function TeamSelect({ current, sessionName, mode, open, onOpenChange, swi
   }
 
   function onListKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    // A button in the panel answers the keys that press it, not the cursor's row.
+    if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).closest('button')) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setCursor((c) => Math.min(rows.length - 1, c + 1));
@@ -813,6 +815,16 @@ export function TeamSelect({ current, sessionName, mode, open, onOpenChange, swi
                 between them gave up any width. */}
             <span style={{ flex: 'none' }}>⏎ open</span>
             <span style={{ flex: 'none' }}>⌘⏎ new tab</span>
+            <button
+              type="button"
+              onClick={() => {
+                close();
+                openSessions();
+              }}
+              style={{ flex: 'none', color: 'var(--color-accent-400)' }}
+            >
+              all sessions
+            </button>
             <span style={{ flex: 1 }} />
             <span data-testid="folder-note" style={{ flex: 'none' }}>
               {`${rows.length} live across ${folderSpan} folder${folderSpan === 1 ? '' : 's'}`}

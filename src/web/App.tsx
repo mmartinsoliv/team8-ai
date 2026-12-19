@@ -28,6 +28,7 @@ import { LeftSession } from './views/LeftSession';
 import { NoSessions } from './views/NoSessions';
 import { Overview } from './views/Overview';
 import { Plan } from './views/Plan';
+import { Sessions } from './views/Sessions';
 import { Tasks } from './views/Tasks';
 import { TeamTrace } from './views/TeamTrace';
 import { Trace } from './views/Trace';
@@ -148,9 +149,19 @@ export function App() {
     [dismissed, watchAgain],
   );
 
+  const { switchTo: moveTab, openSessions } = store;
   const switchState = useMemo(
-    () => ({ switchTo: store.switchTo, openSessions: store.openSessions }),
-    [store.switchTo, store.openSessions],
+    () => ({
+      // Picking a session is asking to watch it, the one just dismissed
+      // included: its team does not change, so nothing else would clear that.
+      switchTo: async (id: string) => {
+        const outcome = await moveTab(id);
+        if (outcome === 'ok') watchAgain();
+        return outcome;
+      },
+      openSessions,
+    }),
+    [moveTab, openSessions, watchAgain],
   );
 
   // The launcher announces a new team at a console that is already running for
@@ -174,6 +185,8 @@ export function App() {
   useEffect(() => {
     if (autoResumed.current || store.announcedTeam || store.sessionRoute || !state?.sessions) return;
     autoResumed.current = true;
+    // Asked for the list, not for a session: whatever is picked there decides.
+    if (store.page === 'sessions') return;
     // Inside the operator's folder — the same scope the picker opens on — so a
     // bare open stays where the operator works. The switch is server-wide, so it
     // only moves to a row strictly more active (busy over idle), never between
@@ -184,7 +197,7 @@ export function App() {
     const here = rows.find((r) => r.current);
     if (!target || target.current || (here && here.busy === target.busy)) return;
     void postJson(`/api/select-session/${encodeURIComponent(target.id)}`);
-  }, [state, store.announcedTeam, store.sessionRoute]);
+  }, [state, store.announcedTeam, store.sessionRoute, store.page]);
 
   // The wall pins the lead leftmost then departed last, so column navigation
   // (h/l) walks the same order — App needs only the names, not the rendered
@@ -292,7 +305,7 @@ export function App() {
     toggleTeams,
     // The patch and the question each own the keyboard while open, or Esc
     // interrupts the focused agent instead of closing or declining.
-    suspended: store.openDiff !== null || question !== null,
+    suspended: store.page === 'sessions' || store.openDiff !== null || question !== null,
   });
 
   const splash = splashDone ? null : (
@@ -311,6 +324,32 @@ export function App() {
         <div className="console" style={appearance.vars} data-motion={appearance.settings.motion ? 'on' : 'off'}>
           <main className="console-body" />
         </div>
+        {splash}
+      </>
+    );
+  }
+
+  // Above both shells: the list is of every session, whatever mode the one on
+  // screen is in. Its stream stays open behind the page.
+  if (store.page === 'sessions') {
+    // Nobody is on screen while a switch is still reading its target in.
+    const here = state.switching
+      ? null
+      : ((state.watching?.kind === 'session' ? state.watching.id : state.sessions?.find((r) => r.current)?.id) ?? null);
+    return (
+      <>
+        <SwitchContext.Provider value={switchState}>
+          <div className="console" style={appearance.vars} data-motion={appearance.settings.motion ? 'on' : 'off'}>
+            <Sessions
+              live={state.sessions ?? []}
+              here={here}
+              now={now}
+              appearance={appearance}
+              build={state.build}
+              onLeave={store.closeSessions}
+            />
+          </div>
+        </SwitchContext.Provider>
         {splash}
       </>
     );
@@ -399,7 +438,7 @@ export function App() {
         {nothingLive ? (
           <NoSessions
             others={elsewhere}
-            onSwitchTo={(id) => void store.switchTo(id)}
+            onSwitchTo={(id) => void switchState.switchTo(id)}
           />
         ) : dismissed ? (
           <LeftSession
@@ -409,7 +448,7 @@ export function App() {
             elsewhere={elsewhere}
             onWatchAgain={watchState.watchAgain}
             onEndForReal={endForReal}
-            onSwitchTo={(id) => void store.switchTo(id)}
+            onSwitchTo={(id) => void switchState.switchTo(id)}
           />
         ) : (
         <>

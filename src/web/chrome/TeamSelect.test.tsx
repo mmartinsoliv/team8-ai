@@ -190,3 +190,17 @@ it('shows the footer’s live-across-folders line for the scope', () => {
   renderSelect();
   expect(screen.getByTestId('folder-note')).toHaveTextContent('2 live across 1 folder');
 });
+
+it('leads to the page with every session from its footer', () => {
+  const { onOpenChange } = renderSelect();
+  fireEvent.click(screen.getByRole('button', { name: 'all sessions' }));
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  expect(openSessions).toHaveBeenCalledTimes(1);
+});
+
+it('leaves Enter on a button of the panel to that button, not to the cursor row', () => {
+  renderSelect();
+  fireEvent.keyDown(screen.getByTestId('team-list'), { key: 'ArrowDown' });
+  fireEvent.keyDown(screen.getByTestId('folder-chip'), { key: 'Enter' });
+  expect(switchTo).not.toHaveBeenCalled();
+});

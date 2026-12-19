@@ -1329,3 +1329,74 @@ it('does not dim the chrome once the operator has stopped watching a first-light
   expect(screen.queryByTestId('first-light')).toBeNull();
   expect(screen.getByTestId('bar').style.opacity).toBe('');
 });
+
+// ————— the sessions page —————
+
+/** Answers the listing with one ended session, and every POST with an ack. */
+function stubListing() {
+  const ended = {
+    id: 'eeeeeeee-0000-4000-8000-000000000001', title: 'ended one',
+    folder: '/Users/dev/code/octo', resumeFrom: '/Users/dev/code/octo', endedAt: FIXTURE_NOW,
+  };
+  const fetchMock = vi.fn((path: string, _init?: RequestInit) =>
+    Promise.resolve(new Response(JSON.stringify(path === '/api/sessions' ? { sessions: [ended] } : {}), { status: 200 })));
+  vi.stubGlobal('fetch', fetchMock);
+  return { ended, fetchMock };
+}
+
+it('opens the sessions page from the logo, and lands on the session picked there', async () => {
+  const { ended } = stubListing();
+  render(<App />);
+  act(() => MockEventSource.last().emit('snapshot', sampleTeamState()));
+  fireEvent.click(screen.getByRole('button', { name: 'all sessions' }));
+  expect(window.location.pathname).toBe('/sessions');
+  expect(screen.queryByTestId('wall')).toBeNull();
+
+  const row = await screen.findByText('ended one');
+  await act(async () => { fireEvent.click(row); });
+  expect(screen.getByTestId('sessions')).toBeTruthy();
+  act(() => MockEventSource.last().emit('state', {
+    ...sampleTeamState(), switching: false, watching: { kind: 'session', id: ended.id },
+  }));
+  expect(screen.queryByTestId('sessions')).toBeNull();
+  expect(window.location.pathname).toBe(`/s/${ended.id}`);
+});
+
+it('opens on /sessions from the URL without moving the console', async () => {
+  window.history.replaceState(null, '', '/sessions');
+  const { fetchMock } = stubListing();
+  render(<App />);
+  act(() => MockEventSource.last().emit('snapshot', quietCurrentState()));
+  await screen.findByText('ended one');
+  expect(selects(fetchMock)).toEqual([]);
+});
+
+it('leaves the console keys unbound on the sessions page', async () => {
+  const { fetchMock } = stubListing();
+  render(<App />);
+  act(() => MockEventSource.last().emit('snapshot', sampleTeamState()));
+  fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+  fireEvent.click(screen.getByRole('button', { name: 'all sessions' }));
+  await screen.findByText('ended one');
+  fireEvent.keyDown(document.body, { key: 'x' });
+  fireEvent.keyDown(document.body, { key: 't' });
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  expect(screen.queryByTestId('sessions')).toBeNull();
+  expect(screen.queryByRole('listbox', { name: 'teams' })).toBeNull();
+  expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(['/api/sessions']);
+});
+
+it('watches a dismissed session again when it is picked on the sessions page', async () => {
+  stubListing();
+  render(<App />);
+  const frame = { ...sampleTeamState(), switching: false, watching: { kind: 'session' as const, id: sampleSessions()[0].id } };
+  act(() => MockEventSource.last().emit('snapshot', frame));
+  await openAndStopWatching();
+  // By id: the picker is still open, and its footer leads there too.
+  fireEvent.click(screen.getByTestId('bar-wordmark'));
+  const row = await screen.findByText(sampleSessions()[0].title);
+  await act(async () => { fireEvent.click(row); });
+  expect(screen.queryByTestId('sessions')).toBeNull();
+  expect(screen.queryByTestId('left-session-heading')).toBeNull();
+  expect(screen.getByTestId('wall')).toBeTruthy();
+});
