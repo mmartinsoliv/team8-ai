@@ -13,9 +13,13 @@ export interface Registry {
   listPast(): Promise<PastSession[]>;
 }
 
-/** Kept rows were flagged for whatever was on screen when they were read. */
-const reflag = (rows: SessionRow[], current: string): SessionRow[] =>
-  rows.map((r) => ({ ...r, current: current !== '' && (r.id === current || r.team === current) }));
+/**
+ * The rows with `current` on the one a frame is about: the session itself, or
+ * the team it drives, whose re-keyed config can name another lead. Decided when
+ * the rows are used, because a listing's own flag is as old as its read.
+ */
+export const markCurrent = (rows: SessionRow[], session: string, team: string): SessionRow[] =>
+  rows.map((r) => ({ ...r, current: r.id === session || (team !== '' && r.team === team) }));
 
 /** Asks every adapter, and lets one that fails cost only its own answer. */
 export function createRegistry(harnesses: readonly Harness[]): Registry {
@@ -39,7 +43,7 @@ export function createRegistry(harnesses: readonly Harness[]): Registry {
       for (const { id, value } of answers) if (value) lastRows.set(id, value.rows);
       return {
         // A failed read keeps the rows it had, so one bad read cannot empty the picker.
-        rows: answers.flatMap(({ id, value }) => value?.rows ?? reflag(lastRows.get(id) ?? [], current)),
+        rows: answers.flatMap(({ id, value }) => value?.rows ?? markCurrent(lastRows.get(id) ?? [], current, current)),
         running: answers.reduce((n, { value }) => n + (value?.running ?? 0), 0),
         complete: answers.every(({ value }) => value !== undefined),
       };

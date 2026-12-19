@@ -28,7 +28,7 @@ import {
 } from './harness/claude/discovery';
 import { createClaudeHarness } from './harness/claude';
 import { transcriptMeta } from './harness/claude/transcript-meta';
-import { createRegistry } from './harness/registry';
+import { createRegistry, markCurrent } from './harness/registry';
 import { parseSessionKey } from '../shared/harness';
 import type { DecidedMode, SessionRow, TeamState, Watching } from '../shared/domain';
 
@@ -159,14 +159,6 @@ export function fencedSink(live: Store, generation: number, current: () => numbe
     close: () => {},
   };
 }
-
-/**
- * The rows with `current` on the one a frame is about: the session itself, or
- * the team it drives, whose re-keyed config can name another lead. Decided as
- * the frame is built, because the listing's own flag is as old as its last tick.
- */
-const markCurrent = (rows: SessionRow[], session: string, team: string): SessionRow[] =>
-  rows.map((r) => ({ ...r, current: r.id === session || (team !== '' && r.team === team) }));
 
 export async function main(argv: string[]): Promise<number> {
   const cli = parseArgs(argv);

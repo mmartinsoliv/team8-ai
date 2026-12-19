@@ -1,7 +1,6 @@
-import { promises as fs } from 'node:fs';
 import type { HarnessInfo } from '../../../shared/harness';
 import type { Harness } from '../contract';
-import { listLive, listPast, readSessions, type TeamWalk } from './discovery';
+import { listLive, listPast, readSessions, type SessionFacts, type TeamWalk } from './discovery';
 
 export interface ClaudeRoots { teams: string; sessions: string; projects: string }
 
@@ -24,16 +23,12 @@ export const CLAUDE_INFO: HarnessInfo = {
 };
 
 /**
- * Throws when the sidecars cannot be listed. `readSessions` answers "nothing is
- * running" to that, and the console would stop itself on it. A folder that does
- * not exist yet is a machine with no sessions, not a failure.
+ * How many sessions run, the ones behind an unreadable sidecar included. Throws
+ * when the folder could not be read: zero would have the console stop itself.
  */
-async function assertReadable(sessionsRoot: string): Promise<void> {
-  try {
-    await fs.readdir(sessionsRoot);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
+function countRunning(facts: SessionFacts): number {
+  if (facts.folderError !== undefined) throw facts.folderError;
+  return facts.live.size + facts.unreadable.size;
 }
 
 export function createClaudeHarness(roots: ClaudeRoots): ClaudeHarness {
@@ -43,23 +38,25 @@ export function createClaudeHarness(roots: ClaudeRoots): ClaudeHarness {
     lastWalk: () => walk,
     async listLive(current) {
       try {
-        await assertReadable(roots.sessions);
         const listing = await listLive(roots.teams, roots.sessions, roots.projects, current);
+        const running = countRunning(listing.walk.sessions);
         walk = listing.walk;
-        return { rows: listing.rows, running: listing.walk.sessions.live.size };
+        return { rows: listing.rows, running };
       } catch (err) {
         walk = undefined;
         throw err;
       }
     },
     async running(except) {
-      await assertReadable(roots.sessions);
-      const { live } = await readSessions(roots.sessions);
-      return live.size - (except !== undefined && live.has(except) ? 1 : 0);
+      const facts = await readSessions(roots.sessions);
+      return countRunning(facts) - (except !== undefined && facts.live.has(except) ? 1 : 0);
     },
     async listPast() {
-      await assertReadable(roots.sessions);
-      return listPast(roots.projects, roots.sessions);
+      // `listPast` reads the folder itself and takes a failed read for no live
+      // sessions, so what is live comes from this read as well.
+      const facts = await readSessions(roots.sessions);
+      countRunning(facts);
+      return (await listPast(roots.projects, roots.sessions)).filter((r) => !facts.live.has(r.id));
     },
   };
 }

@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  discoverTeam, forkChainOf, listLive, listPast, sessionProjectDir, walkTeams, workflowScriptOf,
+  discoverTeam, forkChainOf, listLive, listPast, readSessions, sessionProjectDir, walkTeams, workflowScriptOf,
 } from './discovery';
 import { HEAD_WINDOW, TAIL_WINDOW, transcriptMeta } from './transcript-meta';
 
@@ -71,6 +71,43 @@ async function writeTranscript(root: string, cwd: string, sessionId: string, rec
   await fs.writeFile(file, records.map((r) => `${JSON.stringify({ sessionId, cwd, ...r })}\n`).join(''));
   return file;
 }
+
+describe('readSessions', () => {
+  const sessions = () => path.join(dir, 'sessions');
+  const unreadableOf = async () => [...(await readSessions(sessions())).unreadable];
+
+  it.each([
+    ['cannot be opened', (file: string) => fs.mkdir(file)],
+    ['does not parse', (file: string) => fs.writeFile(file, '{"pid":')],
+  ])('names the live process behind a sidecar that %s, and no dead one', async (_why, write) => {
+    await fs.mkdir(sessions());
+    await write(path.join(sessions(), `${await deadPid()}.json`));
+    expect(await unreadableOf()).toEqual([]);
+    await write(path.join(sessions(), `${process.pid}.json`));
+    expect(await unreadableOf()).toEqual([process.pid]);
+    expect((await readSessions(sessions())).live.size).toBe(0);
+  });
+
+  it('leaves out a recycled spare, a sidecar that vanished and a file not named for a pid', async () => {
+    const spare = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', 'bg-spare'], { stdio: 'ignore' });
+    try {
+      await fs.mkdir(sessions());
+      await fs.writeFile(path.join(sessions(), `${spare.pid}.json`), '{');
+      // Listed by readdir and gone when read, like a session that just ended.
+      await fs.symlink(path.join(dir, 'gone'), path.join(sessions(), `${process.pid}.json`));
+      await fs.writeFile(path.join(sessions(), 'notes.json'), '{');
+      expect(await unreadableOf()).toEqual([]);
+    } finally {
+      spare.kill();
+    }
+  });
+
+  it('keeps why the folder could not be read, and takes a missing one for no sessions', async () => {
+    expect((await readSessions(sessions())).folderError).toBeUndefined();
+    await fs.writeFile(sessions(), 'not a folder');
+    expect((await readSessions(sessions())).folderError).toMatchObject({ code: 'ENOTDIR' });
+  });
+});
 
 describe('discoverTeam', () => {
   const teams = () => path.join(dir, 'teams');

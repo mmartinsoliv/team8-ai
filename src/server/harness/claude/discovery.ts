@@ -81,16 +81,30 @@ export interface SessionFacts {
    * creation.
    */
   cwds: Map<string, string>;
+  /**
+   * Live pids whose sidecar could not be read or parsed. Each is a session that
+   * is running under an id nobody knows, so it counts but cannot be listed.
+   */
+  unreadable: Set<number>;
+  /** Why the folder itself could not be read: the sets above then say nothing. */
+  folderError?: unknown;
 }
 
+const SIDECAR_FILE = /^(\d+)\.json$/;
+
 export async function readSessions(sessionsRoot: string): Promise<SessionFacts> {
-  const facts: SessionFacts = { live: new Set(), busy: new Set(), names: new Map(), cwds: new Map() };
+  const facts: SessionFacts = {
+    live: new Set(), busy: new Set(), names: new Map(), cwds: new Map(), unreadable: new Set(),
+  };
   let entries: string[];
   try {
     entries = await fs.readdir(sessionsRoot);
-  } catch {
+  } catch (err) {
+    // No folder yet is a machine with no sessions, not a failure.
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') facts.folderError = err;
     return facts;
   }
+  const unread: number[] = [];
   const docs: { sessionId: string; pid?: number; name?: string; cwd?: string; status?: string }[] = [];
   for (const entry of entries) {
     if (!entry.endsWith('.json')) continue;
@@ -101,7 +115,12 @@ export async function readSessions(sessionsRoot: string): Promise<SessionFacts> 
       cwd?: string;
       status?: string;
     }>(path.join(sessionsRoot, entry));
-    if (typeof doc?.sessionId !== 'string') continue;
+    if (doc === null) {
+      const pid = SIDECAR_FILE.exec(entry)?.[1];
+      if (pid && !(await isGone(path.join(sessionsRoot, entry)))) unread.push(Number(pid));
+      continue;
+    }
+    if (typeof doc.sessionId !== 'string') continue;
     docs.push({ sessionId: doc.sessionId, pid: doc.pid, name: doc.name, cwd: doc.cwd, status: doc.status });
   }
 
@@ -109,8 +128,10 @@ export async function readSessions(sessionsRoot: string): Promise<SessionFacts> 
   // Claude Code recycles a finished background session's process into its spare
   // pool, where it survives for hours. Asked once for every pid, not per row.
   const spares = await recycledSpares(
-    docs.map((d) => d.pid).filter((p): p is number => typeof p === 'number'),
+    [...docs.map((d) => d.pid), ...unread].filter((p): p is number => typeof p === 'number'),
   );
+  // A dead one is a corrupt leftover, which must not hold the console up for good.
+  for (const pid of unread) if (isPidAlive(pid) && !spares.has(pid)) facts.unreadable.add(pid);
 
   for (const doc of docs) {
     if (typeof doc.pid === 'number' && isPidAlive(doc.pid) && !spares.has(doc.pid)) {
@@ -123,6 +144,15 @@ export async function readSessions(sessionsRoot: string): Promise<SessionFacts> 
   return facts;
 }
 
+/** Deleted between the listing and the read, as a session's sidecar is when it ends. */
+async function isGone(file: string): Promise<boolean> {
+  try {
+    await fs.stat(file);
+    return false;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+}
 
 /**
  * The branch a team is on. `branch` reaches the header via the statusline hook,
