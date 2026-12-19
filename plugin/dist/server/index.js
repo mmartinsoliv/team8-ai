@@ -5469,11 +5469,12 @@ function createStream(snapshot, coalesceMs = COALESCE_MS) {
   }, HEARTBEAT_MS2);
   heartbeat.unref?.();
   return {
-    subscribe(res, tag) {
+    subscribe(res, who = {}) {
       if (closed) {
         res.end();
         return;
       }
+      if (res.destroyed) return;
       const first = frame("snapshot", snapshot());
       res.writeHead(200, {
         "content-type": "text/event-stream",
@@ -5482,23 +5483,33 @@ function createStream(snapshot, coalesceMs = COALESCE_MS) {
         "x-accel-buffering": "no"
       });
       res.write(first);
-      clients.set(res, tag);
+      clients.set(res, who);
       res.on("close", () => clients.delete(res));
     },
     release(keep) {
       const out = [];
-      for (const [res, tag] of clients) {
-        if (keep(tag)) continue;
+      for (const [res, who] of clients) {
+        if (keep(who)) continue;
         clients.delete(res);
-        out.push({ res, tag });
+        out.push({ res, who });
       }
       return out;
     },
-    adopt(res, tag) {
+    retag(tab, session) {
+      let found = false;
+      for (const [res, who] of clients) {
+        if (who.tab !== tab) continue;
+        clients.set(res, { ...who, session });
+        found = true;
+      }
+      return found;
+    },
+    adopt(res, who = {}) {
       if (closed) {
         res.end();
         return;
       }
+      if (res.destroyed) return;
       try {
         res.write(frame("snapshot", snapshot()));
       } catch (err) {
@@ -5506,7 +5517,7 @@ function createStream(snapshot, coalesceMs = COALESCE_MS) {
         res.end();
         return;
       }
-      clients.set(res, tag);
+      clients.set(res, who);
       res.on("close", () => clients.delete(res));
     },
     publish() {
@@ -5613,6 +5624,7 @@ function decodeSegment(raw) {
   }
   return SAFE_SEGMENT.test(decoded) ? decoded : null;
 }
+var tabId = (raw) => typeof raw === "string" && SAFE_SEGMENT.test(raw) ? raw : void 0;
 var LOCAL_HOSTS = /* @__PURE__ */ new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 function isLocalHost(host) {
   if (!host) return false;
@@ -5694,7 +5706,8 @@ function createHttpHandler(deps) {
             json(res, 404, { error: "not found", message: `no session ${session}` });
             return;
           }
-          target.subscribe(res, session ?? void 0);
+          const tab = tabId(url.searchParams.get("tab"));
+          target.subscribe(res, { ...session ? { session } : {}, ...tab ? { tab } : {} });
           return;
         }
         if (method === "GET" && route === "/health") {
@@ -5787,6 +5800,10 @@ function createHttpHandler(deps) {
           json(res, 200, { messages });
           return;
         }
+        if (method === "GET" && route === "/api/sessions" && deps.listPast) {
+          json(res, 200, { sessions: await deps.listPast() });
+          return;
+        }
         if (method === "GET" && !route.startsWith("/api/")) {
           await serveWebBundle(res, webDist, route);
           return;
@@ -5797,7 +5814,12 @@ function createHttpHandler(deps) {
         }
         const selectMatch = TEAM_SELECT_ROUTE.exec(route);
         const sessionMatch = SESSION_SELECT_ROUTE.exec(route);
-        const select = selectMatch && deps.selectTeam ? { raw: selectMatch[1], key: "team", run: deps.selectTeam } : sessionMatch && deps.selectSession ? { raw: sessionMatch[1], key: "session", run: deps.selectSession } : null;
+        const selectSession = deps.selectSession;
+        const select = selectMatch && deps.selectTeam ? { raw: selectMatch[1], key: "team", run: deps.selectTeam } : sessionMatch && selectSession ? {
+          raw: sessionMatch[1],
+          key: "session",
+          run: async (id) => selectSession(id, tabId((await readBody(req)).tab))
+        } : null;
         if (select) {
           const name = decodeSegment(select.raw);
           if (name === null) {
@@ -7018,6 +7040,32 @@ function lastDecidedMode(buf) {
   }
   return void 0;
 }
+var PROMPT_LENGTH = 80;
+function firstAsk(buf) {
+  const marker = '"type":"user"';
+  let command;
+  let spoke = false;
+  for (const line of buf.toString("utf8").split("\n")) {
+    if (!line.includes(marker)) continue;
+    spoke = true;
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (record.type !== "user" || record.isMeta || record.toolUseResult !== void 0) continue;
+    const content = record.message?.content;
+    const text = Array.isArray(content) ? content.find((b) => b?.type === "text")?.text : content;
+    if (typeof text !== "string" || text.trim() === "") continue;
+    if (!text.trimStart().startsWith("<")) {
+      const flat = text.replace(/\s+/g, " ").trim();
+      return { prompt: flat.length > PROMPT_LENGTH ? `${flat.slice(0, PROMPT_LENGTH - 1)}\u2026` : flat, command, spoke };
+    }
+    command ??= /<command-name>([^<]+)</.exec(text)?.[1].trim();
+  }
+  return { command, spoke };
+}
 var TAIL_WINDOW = 256 * 1024;
 var HEAD_WINDOW = 64 * 1024;
 async function transcriptMeta(file) {
@@ -7031,6 +7079,13 @@ async function transcriptMeta(file) {
   const first = !known || known.offset > size;
   let offset = first ? Math.max(0, size - TAIL_WINDOW) : known.offset;
   const facts = first ? {} : { ...known.facts };
+  const learnAsk = (buf) => {
+    if (facts.prompt) return;
+    const ask = firstAsk(buf);
+    facts.prompt = ask.prompt;
+    facts.command ??= ask.command;
+    facts.spoke = facts.spoke || ask.spoke;
+  };
   if (size > offset) {
     const handle = await fs11.open(file, "r");
     try {
@@ -7038,6 +7093,8 @@ async function transcriptMeta(file) {
         const head = Buffer.alloc(Math.min(HEAD_WINDOW, size));
         await handle.read(head, 0, head.length, 0);
         facts.entrypoint = firstEntrypoint(head);
+        learnAsk(head);
+        facts.cwd = lastCwds(head, path13.basename(path13.dirname(file))).filedUnder;
       }
       let read = Buffer.alloc(size - offset);
       await handle.read(read, 0, read.length, offset);
@@ -7047,6 +7104,9 @@ async function transcriptMeta(file) {
         read = read.subarray(cut);
       }
       const whole = read.subarray(0, read.lastIndexOf(10) + 1);
+      if (first) facts.fromTop = offset === 0;
+      if (facts.fromTop) learnAsk(whole);
+      facts.spoke = facts.spoke || whole.includes('"type":"user"');
       facts.customTitle = lastRecordField(whole, "custom-title", "customTitle") ?? facts.customTitle;
       facts.aiTitle = lastRecordField(whole, "ai-title", "aiTitle") ?? facts.aiTitle;
       const foundBranch = lastBranch(whole);
@@ -7067,7 +7127,10 @@ async function transcriptMeta(file) {
     entrypoint: facts.entrypoint,
     mode: facts.mode,
     cwd: facts.cwd,
-    lastCwd: facts.lastCwd
+    lastCwd: facts.lastCwd,
+    prompt: facts.prompt,
+    command: facts.command,
+    spoke: facts.spoke
   };
 }
 async function branchOf(cwd) {
@@ -7358,6 +7421,46 @@ async function listLive(teamsRoot2, sessionsRoot, projectsRoot, current) {
   }
   return { rows, walk: walk2 };
 }
+var TRANSCRIPT_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
+async function listPast(projectsRoot, sessionsRoot) {
+  const { live } = await readSessions(sessionsRoot);
+  const entriesOf = async (dir) => {
+    try {
+      return await fs11.readdir(dir);
+    } catch {
+      return [];
+    }
+  };
+  const rows = [];
+  for (const slug of await entriesOf(projectsRoot)) {
+    for (const entry of await entriesOf(path13.join(projectsRoot, slug))) {
+      const id = TRANSCRIPT_FILE.exec(entry)?.[1];
+      if (!id || live.has(id)) continue;
+      const file = path13.join(projectsRoot, slug, entry);
+      try {
+        const st = await fs11.stat(file);
+        if (!st.isFile()) continue;
+        const meta = await transcriptMeta(file);
+        const folder = meta.lastCwd ?? meta.cwd;
+        if (meta.entrypoint === "sdk-cli" || !meta.spoke || !folder) continue;
+        const subagents = await subagentCountOf(path13.join(projectsRoot, slug, id));
+        rows.push({
+          id,
+          title: meta.title ?? meta.prompt ?? meta.command ?? `session-${id.slice(0, 8)}`,
+          folder,
+          resumeFrom: meta.cwd ?? folder,
+          endedAt: st.mtimeMs,
+          ...meta.branch ? { branch: meta.branch } : {},
+          ...meta.mode ? { mode: meta.mode } : {},
+          ...subagents > 0 ? { subagents } : {}
+        });
+      } catch (err) {
+        logError(`list ${id}`, err);
+      }
+    }
+  }
+  return rows.sort((a, b) => b.endedAt - a.endedAt);
+}
 async function walkTeams(teamsRoot2, sessionsRoot, current, projectsRoot) {
   let entries = [];
   try {
@@ -7503,6 +7606,7 @@ function fencedSink(live, generation, current) {
     }
   };
 }
+var markCurrent = (rows, session, team) => rows.map((r) => ({ ...r, current: r.id === session || team !== "" && r.team === team }));
 async function main(argv) {
   const cli = parseArgs(argv);
   if (cli.command === "measure") {
@@ -7579,7 +7683,7 @@ async function main(argv) {
       leadSessionId: team.leadSessionId || (leadSessionId ?? ""),
       mode: modeOf(team.agents.length, workflows),
       decidedMode: leadFacts.mode,
-      ...liveRows ? { sessions: liveRows.map((r) => foreign.some((p) => p.session === r.id) ? { ...r, needsYou: true } : r) } : {},
+      ...liveRows ? { sessions: markCurrent(liveRows, currentSession, currentTeam).map((r) => foreign.some((p) => p.session === r.id) ? { ...r, needsYou: true } : r) } : {},
       switching,
       leadReachable: leadSessionId !== void 0 && outbox.reachable(leadSessionId),
       watching,
@@ -7657,9 +7761,11 @@ async function main(argv) {
         mode: modeOf(state.agents.length, workflows),
         workflows,
         build,
-        watching,
+        // Its own session, not the main console's: the tab writes its URL and
+        // marks its picker row from these.
+        watching: { kind: "session", id: sessionId },
         leadReachable: false,
-        ...liveRows ? { sessions: liveRows } : {}
+        ...liveRows ? { sessions: markCurrent(liveRows, sessionId, team?.name ?? "") } : {}
       };
     };
     const secHub = createStream(snapshot);
@@ -7703,7 +7809,8 @@ async function main(argv) {
     }
     return pending;
   };
-  const showing = (sessionId) => sessionId === leadSessionId || sessionId === currentSession;
+  const showing = (sessionId) => sessionId === leadSessionId || sessionId === currentSession || // A re-keyed team's config names a lead id no tab ever asks for.
+  watching.kind === "session" && watching.id === sessionId;
   const streamFor = async (sessionId) => {
     if (showing(sessionId)) return hub;
     if (hub.clients === 0 && !switching) {
@@ -7713,20 +7820,28 @@ async function main(argv) {
     }
     return (await secondaryFor(sessionId))?.hub ?? null;
   };
-  const rehome = async (target) => {
-    const strays = hub.release((tag) => tag === void 0 || tag === target);
-    const promoted = secondaries.get(target);
-    if (promoted) {
-      secondaries.delete(target);
-      const sec2 = await promoted.catch(() => null);
-      if (sec2) {
-        for (const { res, tag } of sec2.hub.release(() => false)) hub.adopt(res, tag);
-        sec2.close();
-      }
+  const claimTab = async (tab, sessionId) => {
+    hub.retag(tab, sessionId);
+    for (const pending of [...secondaries.values()]) {
+      const sec2 = await Promise.race([pending, null]).catch(() => null);
+      for (const { res } of sec2?.hub.release((who) => who.tab !== tab) ?? []) hub.adopt(res, { session: sessionId, tab });
     }
-    for (const { res, tag } of strays) {
-      const sec2 = tag === void 0 ? null : await secondaryFor(tag).catch(() => null);
-      if (sec2) sec2.hub.adopt(res, tag);
+  };
+  const rehome = async (target, asked = target, tab) => {
+    if (tab) await claimTab(tab, asked);
+    const strays = hub.release((who) => who.session === void 0 || who.session === target || who.session === asked);
+    for (const id of /* @__PURE__ */ new Set([target, asked])) {
+      const promoted = secondaries.get(id);
+      if (!promoted) continue;
+      secondaries.delete(id);
+      const sec2 = await promoted.catch(() => null);
+      if (!sec2) continue;
+      for (const { res, who } of sec2.hub.release(() => false)) hub.adopt(res, who);
+      sec2.close();
+    }
+    for (const { res, who } of strays) {
+      const sec2 = who.session === void 0 ? null : await secondaryFor(who.session).catch(() => null);
+      if (sec2) sec2.hub.adopt(res, who);
       else res.end();
     }
   };
@@ -7749,10 +7864,19 @@ async function main(argv) {
       });
     }
   };
-  const retarget = async (team, lead) => {
+  const leaveTarget = (asked) => {
+    const carry = ingest.close();
+    if (currentSession !== "" && asked === currentSession) {
+      carryByTarget.delete(currentSession);
+      return;
+    }
+    if (currentSession !== "") store.setTeam(currentSession);
+    carryByTarget.set(currentTeam || currentSession, carry);
+  };
+  const retarget = async (team, lead, asked, tab) => {
     hub.publish();
     const gen = ++generation;
-    carryByTarget.set(currentTeam || currentSession, ingest.close());
+    leaveTarget(asked);
     store.setTeam(team);
     leadSessionId = lead;
     currentTeam = team;
@@ -7760,8 +7884,14 @@ async function main(argv) {
     leadFacts = {};
     ingest = startIngest(gen, team, lead, carryByTarget.get(team));
     await ingest.sweep();
-    await rehome(lead);
+    await rehome(lead, asked, tab);
     hub.publish();
+  };
+  const formedBy = async (team, lead, session) => {
+    if (session === "") return false;
+    if (lead === session) return true;
+    const walk2 = await walkTeams(teamsRoot2, sessionsRoot, session, projectsRoot);
+    return teamOfSession(walk2.teams, walk2.drivers, await forkChainOf(projectsRoot, session))?.name === team;
   };
   const selectTeam = async (team) => {
     if (team === currentTeam) {
@@ -7788,7 +7918,8 @@ async function main(argv) {
           message: `teams/${team}/config.json is missing or unreadable`
         };
       }
-      await retarget(team, typeof config.leadSessionId === "string" ? config.leadSessionId : "");
+      const lead = typeof config.leadSessionId === "string" ? config.leadSessionId : "";
+      await retarget(team, lead, await formedBy(team, lead, currentSession) ? currentSession : void 0);
       watch2({ kind: "team", name: team });
       return { ok: true, changed: true };
     } finally {
@@ -7796,10 +7927,10 @@ async function main(argv) {
       hub.publish();
     }
   };
-  const retargetSession = async (sessionId) => {
+  const retargetSession = async (sessionId, tab) => {
     hub.publish();
     const gen = ++generation;
-    carryByTarget.set(currentTeam || currentSession, ingest.close());
+    leaveTarget();
     store.setTeam(sessionId);
     leadSessionId = sessionId;
     currentTeam = "";
@@ -7808,7 +7939,7 @@ async function main(argv) {
     ingest = startIngest(gen, void 0, sessionId, carryByTarget.get(sessionId));
     await ingest.sweep();
     leadFacts = await leadFactsOf(sessionId);
-    await rehome(sessionId);
+    await rehome(sessionId, sessionId, tab);
     hub.publish();
   };
   const targetOf = async (walk2) => {
@@ -7823,8 +7954,8 @@ async function main(argv) {
     return team ? { team: team.name, lead: team.leadSessionId } : void 0;
   };
   const shows = (target) => "team" in target ? target.team === currentTeam : currentTeam === "" && target.session === currentSession;
-  const moveTo = (target) => "team" in target ? retarget(target.team, target.lead) : retargetSession(target.session);
-  const selectSession = async (sessionId) => {
+  const moveTo = (target, asked, tab) => "team" in target ? retarget(target.team, target.lead, asked, tab) : retargetSession(target.session, tab);
+  const selectSession = async (sessionId, tab) => {
     if (switching) {
       return {
         ok: false,
@@ -7841,8 +7972,11 @@ async function main(argv) {
       }
       watch2({ kind: "session", id: sessionId });
       const target = team ? { team: team.name, lead: team.leadSessionId || sessionId } : { session: sessionId };
-      if (shows(target)) return { ok: true, changed: false };
-      await moveTo(target);
+      if (shows(target)) {
+        if (tab) await claimTab(tab, sessionId);
+        return { ok: true, changed: false };
+      }
+      await moveTo(target, sessionId, tab);
       return { ok: true, changed: true };
     } finally {
       switching = false;
@@ -7907,6 +8041,7 @@ async function main(argv) {
     },
     selectTeam,
     selectSession,
+    listPast: () => listPast(projectsRoot, sessionsRoot),
     streamFor,
     generateBrief: async (sessionId) => {
       const state = publish();
@@ -7936,6 +8071,8 @@ async function main(argv) {
       liveRows = rows;
       liveRowsJson = json2;
       hub.publish();
+      for (const pending of secondaries.values()) void pending.then((sec2) => sec2?.hub.publish(), () => {
+      });
     }
     const asked = watching;
     const target = await targetOf(walk2);
@@ -7943,7 +8080,7 @@ async function main(argv) {
     switching = true;
     try {
       logInfo(`following ${"team" in target ? target.team : target.session}`);
-      await moveTo(target);
+      await moveTo(target, asked.kind === "session" ? asked.id : void 0);
     } catch (err) {
       logError("follow", err);
     } finally {
@@ -7981,6 +8118,7 @@ export {
   fencedSink,
   forkChainOf,
   listLive,
+  listPast,
   main,
   parseArgs,
   parseShortstat,
