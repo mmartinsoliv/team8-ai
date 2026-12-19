@@ -1274,6 +1274,14 @@ export function fencedSink(live: Store, generation: number, current: () => numbe
   };
 }
 
+/**
+ * The rows with `current` on the one a frame is about: the session itself, or
+ * the team it drives, whose re-keyed config can name another lead. Decided as
+ * the frame is built, because the listing's own flag is as old as its last tick.
+ */
+const markCurrent = (rows: SessionRow[], session: string, team: string): SessionRow[] =>
+  rows.map((r) => ({ ...r, current: r.id === session || (team !== '' && r.team === team) }));
+
 export async function main(argv: string[]): Promise<number> {
   const cli = parseArgs(argv);
 
@@ -1396,7 +1404,7 @@ export async function main(argv: string[]): Promise<number> {
       mode: modeOf(team.agents.length, workflows),
       decidedMode: leadFacts.mode,
       ...(liveRows
-        ? { sessions: liveRows.map((r) => (foreign.some((p) => p.session === r.id) ? { ...r, needsYou: true as const } : r)) }
+        ? { sessions: markCurrent(liveRows, currentSession, currentTeam).map((r) => (foreign.some((p) => p.session === r.id) ? { ...r, needsYou: true as const } : r)) }
         : {}),
       switching,
       leadReachable: leadSessionId !== undefined && outbox.reachable(leadSessionId),
@@ -1535,7 +1543,7 @@ export async function main(argv: string[]): Promise<number> {
         watching: { kind: 'session', id: sessionId },
         leadReachable: false,
         ...(liveRows
-          ? { sessions: liveRows.map((r) => ({ ...r, current: r.id === sessionId || (team !== undefined && r.team === team.name) })) }
+          ? { sessions: markCurrent(liveRows, sessionId, team?.name ?? '') }
           : {}),
       };
     };

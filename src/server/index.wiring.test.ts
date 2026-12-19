@@ -578,6 +578,32 @@ describe('push -> pull wiring', () => {
   );
 
   it(
+    'marks the row of the session on screen from the first frame after a switch, and none for an ended one',
+    async () => {
+      home = await layout();
+      await writeLiveSidecars(home, process.cwd());
+      await fs.writeFile(path.join(home, 'projects', SLUG, `${SOLO_SESSION}.jsonl`), assistantLine('44444444-4444-4444-8444-444444444444', SOLO_LINE));
+      const url = await boot(home);
+      await sessionsOf(url);
+      const tab = await openTab(url, LEAD_SESSION, 'tab-one');
+      // The first frame naming the session, long before the follower lists again.
+      const markedOn = async (id: string) => {
+        expect((await selectSession(url, id, 'tab-one')).status).toBe(200);
+        const frame = await tab.until((s) => s.watching?.kind === 'session' && s.watching.id === id);
+        return frame.sessions?.filter((r) => r.current).map((r) => r.id);
+      };
+      try {
+        expect(await markedOn(LEAD_SESSION_B)).toEqual([LEAD_SESSION_B]);
+        expect(await markedOn(SOLO_SESSION)).toEqual([]);
+        expect(await markedOn(LEAD_SESSION)).toEqual([LEAD_SESSION]);
+      } finally {
+        tab.close();
+      }
+    },
+    20_000,
+  );
+
+  it(
     'leaves the tab where it was when the session does not exist',
     async () => {
       home = await layout();
@@ -1146,6 +1172,7 @@ describe('which team a console boots onto', () => {
 
     const res = (await (await selectSession(url, SOLO_SESSION)).json()) as { changed?: boolean };
     expect(res.changed).toBe(false);
+    expect((await sessionsOf(url)).filter((r) => r.current).map((r) => r.id)).toEqual([SOLO_SESSION]);
   }, 20_000);
 
   it("keeps a tab on a re-keyed team's session on the main stream through a switch to it", async () => {
