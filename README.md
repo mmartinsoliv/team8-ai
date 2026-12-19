@@ -15,9 +15,11 @@ actual state, in one screen.
 <img src="docs/demo.gif" alt="team8-ai demo" />
 
 It starts itself the moment Claude spawns a team or a workflow, nothing to run
-by hand. From there, the switcher in the header lists every other session on the
-machine too, solo ones included, so you can hop to any of them without leaving
-the browser.
+by hand. From there, the switcher in the header lists every other live session
+on the machine too, solo ones included, so you can hop to any of them without
+leaving the browser. The logo opens `/sessions`: live sessions on top, ended ones below
+by date, with search and a folder filter. Click one to open it, or copy the
+command that resumes an ended one in your terminal.
 
 ## Native Claude Code, on one screen
 
@@ -172,10 +174,12 @@ Restart Claude Code afterwards: `env` is read once at session start.
 Open it any time with `/team8-ai:console` (`/console` also works, same as
 `/team8-ai:setup` above): it opens the console on the session you run it from,
 starting or upgrading it only when needed. The URL is
-`http://127.0.0.1:4823/s/<session id>`. A tab on that URL always shows that
-session: the first one open holds the console, and a tab opened on another
-session reads along read-only until you pick its session in the picker, which
-hands it the console. A tab on the bare URL follows whatever the console shows.
+`http://127.0.0.1:4823/s/<session id>`. A tab on that URL shows that session:
+the first one open holds the console, and a tab opened on another session reads
+along read-only. Picking a session moves
+the tab you picked it in and hands it the console; tabs on other sessions stay
+where they are. A tab on the bare URL follows whatever the console shows until
+you pick a session in it.
 
 ## Updating
 

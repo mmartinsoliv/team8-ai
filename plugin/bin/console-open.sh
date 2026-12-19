@@ -1,9 +1,10 @@
 #!/bin/sh
 # What /team8-ai:console runs:  console-open.sh <session-id>
-# A ready console of the same or a newer build is switched to the session, and
-# every open tab follows it. A missing console, or an older one, is replaced by
-# this session's build, started on the session. With no tab open, one is
-# opened. The last line printed is the session's URL.
+# A ready console of the same or a newer build is switched to the session;
+# tabs open on another session stay on it, read-only. A missing console, or an
+# older one, is replaced by this session's build, started on the session. With
+# no tab left on the console, one is opened. The last line printed is the
+# session's URL.
 set -u
 
 SESSION="${1:-}"
