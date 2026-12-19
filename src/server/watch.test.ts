@@ -13,6 +13,7 @@ function team(name: string, over: Partial<TeamSummary> = {}): TeamSummary {
     live: false,
     current: false,
     state: 'done',
+    observedMode: 'teammates',
     ...over,
   };
 }

@@ -177,7 +177,9 @@ export function StatusBar({
             current={state.teamName || state.leadSessionId}
             sessionName={state.sessionName}
             switching={state.switching}
-            mode={state.decidedMode ?? (solo ? (hasSubagents ? 'subagents' : undefined) : 'teammates')}
+            harness={state.harness}
+            mode={state.observedMode}
+            plannedMode={state.plannedMode}
             open={teamsOpen}
             onOpenChange={onTeamsOpenChange}
             now={now}

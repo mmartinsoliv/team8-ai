@@ -6,8 +6,9 @@ export type Task = { id: string; status: string };
 export type Mode = 'subagents' | 'teammates' | 'workflow';
 
 const RUN_LOG = 'docs/team8-ai/runs/';
-// The console's rule (src/server/index.ts, lastDecidedMode): the dash after the
-// word tells a filled run log from the template's `mode: subagents | teammates …`.
+// The console's rule (lastDecidedMode, src/server/harness/claude/transcript-meta.ts):
+// the dash after the word tells a filled run log from the template's
+// `mode: subagents | teammates …`.
 const DECIDED = /mode: (subagents|teammates|workflow) —/g;
 
 // Only a Write or Edit of a run log counts, so a plan or a spec that quotes a

@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import type { BuildInfo, SessionRow, SubagentTree, WorkflowRun as Run } from '../../shared/domain';
+import type { BuildInfo, DecidedMode, SessionRow, SubagentTree, WorkflowRun as Run } from '../../shared/domain';
+import type { HarnessId } from '../../shared/harness';
+import type { SessionMode } from '../../shared/session-mode';
 import { Bar, METRIC } from '../chrome/Bar';
 import { RunSelect } from '../chrome/RunSelect';
 import { TeamSelect } from '../chrome/TeamSelect';
@@ -56,6 +58,10 @@ export interface WorkflowProps {
   subagents?: SubagentTree;
   build?: BuildInfo;
   sessions: SessionRow[];
+  harness?: HarnessId;
+  /** The session's, not the screen's: a run opened from a team belongs to a team. */
+  observedMode?: SessionMode;
+  plannedMode?: DecidedMode;
 }
 
 /**
@@ -66,7 +72,7 @@ export interface WorkflowProps {
  */
 export function Workflow({
   run, runs, onSelectRun, backToTeam, now, teamName, sessionName, switching, teamsOpen, onTeamsOpenChange,
-  appearance, subagents, build, sessions,
+  appearance, subagents, build, sessions, harness, observedMode, plannedMode,
 }: WorkflowProps) {
   const allSubagents = Object.values(subagents ?? {}).flatMap(flattenSubagents);
   const subagentTokens = allSubagents.reduce((n, s) => n + (s.tokens ?? 0), 0);
@@ -101,7 +107,9 @@ export function Workflow({
               current={teamName}
               sessionName={sessionName}
               switching={switching}
-              mode="workflow"
+              harness={harness}
+              mode={observedMode}
+              plannedMode={plannedMode}
               open={teamsOpen}
               onOpenChange={onTeamsOpenChange}
               now={now}

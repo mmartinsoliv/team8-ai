@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { constants, promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -970,6 +970,7 @@ describe('workflow mode on the wire', () => {
     })();
 
     expect(state.mode).toBe('workflow');
+    expect(state.observedMode).toBe('workflow');
     expect(state.workflows?.[0].runId).toBe('wf_d36b25c0-f96');
     expect(state.workflows?.[0].agents).toHaveLength(4);
   }, 20_000);
@@ -989,6 +990,7 @@ describe('workflow mode on the wire', () => {
     })();
 
     expect(state.mode).toBe('team');
+    expect(state.observedMode).toBe('teammates');
     expect(state.workflows).toHaveLength(1);
   }, 20_000);
 });
@@ -1445,4 +1447,279 @@ describe('which team a console boots onto', () => {
     const port = Number(new URL(url).port);
     expect((await readRecord(home, port, { kind: 'auto' })).watching).toEqual({ kind: 'auto' });
   }, 20_000);
+
+  it('names the mode on the frame and on the row alike, and moves both up when a subagent lands', async () => {
+    const dir = await emptyHome();
+    await fs.mkdir(path.join(dir, 'projects', SLUG), { recursive: true });
+    await liveSession(dir, SOLO_SESSION);
+    const url = await boot(dir, ['--session', SOLO_SESSION], null);
+    const modes = (s: TeamState) => [s.observedMode, s.sessions?.find((r) => r.current)?.observedMode];
+    await sessionsOf(url);
+    expect(modes(await snapshot(url))).toEqual(['solo', 'solo']);
+
+    const sub = path.join(dir, 'projects', SLUG, SOLO_SESSION, 'subagents');
+    await fs.mkdir(sub, { recursive: true });
+    await fs.writeFile(path.join(sub, 'agent-a1111222233334444.jsonl'), '');
+
+    const tab = await openTab(url, SOLO_SESSION, 'tab-mode');
+    const moved = await tab.until((s) => s.observedMode === 'subagents', FOLLOW_INTERVAL_MS * 3);
+    tab.close();
+    expect(modes(moved)).toEqual(['subagents', 'subagents']);
+  }, 20_000);
+
+  /** The transcript record a lead leaves when `team8-ai:tasks` decides its batch's mode. */
+  const planLine = (mode: string): string =>
+    `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: 'docs/team8-ai/runs/x.md', content: `mode: ${mode} — why` } }] } })}\n`;
+  const said = (s: TeamState | SessionRow | undefined) => [s?.observedMode, s?.plannedMode];
+  const ownRow = (s: TeamState) => s.sessions?.find((r) => r.current);
+
+  it('says the same in the header and on the row of a session that adopted a team, on the console and on a read-only tab', async () => {
+    const dir = await emptyHome();
+    const LEFT = 'bbbbbbbb-0000-4000-8000-000000000002';
+    const OTHER = '7e1b2c00-9d4e-4f1b-8a77-0c2e6b5d4a32';
+    const slugDir = path.join(dir, 'projects', SLUG);
+    await fs.mkdir(slugDir, { recursive: true });
+    await liveSession(dir, SOLO_SESSION);
+    await fs.writeFile(path.join(slugDir, `${OTHER}.jsonl`), assistantLine('66666666-6666-4666-8666-666666666666', 'other'));
+    // Its lead is gone; only the folder it shares with SOLO_SESSION ties it to anything running.
+    await fs.writeFile(path.join(slugDir, `${LEFT}.jsonl`), planLine('workflow'));
+    await fs.mkdir(path.join(dir, 'teams', 'session-bbbbbbbb'));
+    await fs.writeFile(
+      path.join(dir, 'teams', 'session-bbbbbbbb', 'config.json'),
+      JSON.stringify({
+        name: 'session-bbbbbbbb',
+        leadAgentId: 'team-lead',
+        leadSessionId: LEFT,
+        members: ['team-lead', 'probe-left'].map((name) => ({ agentId: name, name, cwd: process.cwd() })),
+      }),
+    );
+
+    const url = await boot(dir, ['--session', OTHER], null);
+    expect((await sessionsOf(url)).map((r) => [r.id, r.team])).toEqual([[SOLO_SESSION, 'session-bbbbbbbb']]);
+    const main = await openTab(url, OTHER, 'tab-main');
+    const side = await openTab(url, SOLO_SESSION, 'tab-side');
+    main.close();
+    side.close();
+    expect(side.first.readOnly).toBe(true);
+    expect([said(side.first), said(ownRow(side.first))]).toEqual([['teammates', undefined], ['teammates', undefined]]);
+
+    expect((await selectSession(url, SOLO_SESSION)).status).toBe(200);
+    const state = await snapshot(url);
+    expect([said(state), said(ownRow(state))]).toEqual([['teammates', undefined], ['teammates', undefined]]);
+  }, 20_000);
+
+  it('leaves nothing of the previous session’s mode or plan on the frame after a switch', async () => {
+    const dir = await emptyHome();
+    const OTHER = '7e1b2c00-9d4e-4f1b-8a77-0c2e6b5d4a32';
+    const slugDir = path.join(dir, 'projects', SLUG);
+    await fs.mkdir(path.join(slugDir, SOLO_SESSION, 'subagents'), { recursive: true });
+    await fs.writeFile(path.join(slugDir, SOLO_SESSION, 'subagents', 'agent-a1111222233334444.jsonl'), '');
+    await liveSession(dir, SOLO_SESSION);
+    await fs.writeFile(path.join(slugDir, `${SOLO_SESSION}.jsonl`), planLine('teammates'));
+    await fs.writeFile(path.join(slugDir, `${OTHER}.jsonl`), assistantLine('66666666-6666-4666-8666-666666666666', 'other'));
+    const url = await boot(dir, ['--session', SOLO_SESSION], null);
+    await sessionsOf(url);
+    const tab = await openTab(url, SOLO_SESSION, 'tab-one');
+    try {
+      expect([said(tab.first), said(ownRow(tab.first))]).toEqual([['subagents', 'teammates'], ['subagents', 'teammates']]);
+
+      expect((await selectSession(url, OTHER, 'tab-one')).status).toBe(200);
+      expect(said(await tab.until((s) => s.leadSessionId === OTHER))).toEqual(['solo', undefined]);
+      expect(said(await tab.until((s) => s.leadSessionId === OTHER && s.switching === false))).toEqual(['solo', undefined]);
+
+      expect((await selectSession(url, SOLO_SESSION, 'tab-one')).status).toBe(200);
+      expect(said(await tab.until((s) => s.leadSessionId === SOLO_SESSION))).toEqual(['subagents', 'teammates']);
+    } finally {
+      tab.close();
+    }
+  }, 20_000);
+
+  it('names the mode and plan of an ended team from the first frame after a switch to it', async () => {
+    home = await layout();
+    await fs.writeFile(path.join(home, 'projects', SLUG, `${LEAD_SESSION_B}.jsonl`), planLine('workflow'));
+    const url = await boot(home);
+    expect(await sessionsOf(url)).toEqual([]);
+    const tab = await openTab(url, LEAD_SESSION, 'tab-one');
+    const framesOf = async (lead: string) => {
+      const seen: unknown[] = [];
+      const note = (s: TeamState) => {
+        if (s.leadSessionId === lead) seen.push(said(s));
+        return s.leadSessionId === lead && s.switching === false;
+      };
+      expect((await selectSession(url, lead, 'tab-one')).status).toBe(200);
+      await tab.until(note);
+      return [...new Set(seen.map((x) => JSON.stringify(x)))];
+    };
+    try {
+      expect(await framesOf(LEAD_SESSION_B)).toEqual([JSON.stringify(['teammates', 'workflow'])]);
+      expect(await framesOf(LEAD_SESSION_C)).toEqual([JSON.stringify(['teammates', undefined])]);
+    } finally {
+      tab.close();
+    }
+  }, 20_000);
+
+  it('stays on the team picked again while a switch away from it was still reading', async () => {
+    home = await layout();
+    await writeLiveSidecars(home, process.cwd());
+    // Every read of the sessions runs `ps`, so a slow one holds the switch where it reads its target.
+    const gate = path.join(home, 'hold-ps');
+    const bin = path.join(home, 'bin');
+    await fs.mkdir(bin);
+    await fs.writeFile(path.join(bin, 'ps'), `#!/bin/sh\nwhile [ -e '${gate}' ]; do sleep 0.05; done\nexec /bin/ps "$@"\n`, { mode: 0o755 });
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    const url = await boot(home);
+    vi.unstubAllEnvs();
+    await sessionsOf(url);
+    await fs.writeFile(gate, '');
+    const away = selectTeam(url, TEAM_B);
+    await expect.poll(async () => (await snapshot(url)).switching).toBe(true);
+    expect((await selectTeam(url, TEAM)).status).toBe(200);
+    await fs.rm(gate);
+    expect((await away).status).toBe(409);
+    const state = await snapshot(url);
+    expect([state.teamName, state.watching, state.switching]).toEqual([TEAM, { kind: 'team', name: TEAM }, false]);
+  }, 20_000);
+
+  it('keeps the mode and plan on a read-only tab when its session ends', async () => {
+    const dir = await emptyHome();
+    const OTHER = '7e1b2c00-9d4e-4f1b-8a77-0c2e6b5d4a32';
+    const slugDir = path.join(dir, 'projects', SLUG);
+    await fs.mkdir(slugDir, { recursive: true });
+    await liveSession(dir, SOLO_SESSION);
+    await fs.writeFile(path.join(slugDir, `${OTHER}.jsonl`), assistantLine('66666666-6666-4666-8666-666666666666', 'other'));
+    const url = await boot(dir, ['--session', OTHER], null);
+    await sessionsOf(url);
+    const main = await openTab(url, OTHER, 'tab-main');
+    const side = await openTab(url, SOLO_SESSION, 'tab-side');
+    try {
+      expect([side.first.readOnly, ...said(side.first)]).toEqual([true, 'solo', undefined]);
+      await fs.appendFile(path.join(slugDir, `${SOLO_SESSION}.jsonl`), planLine('teammates'));
+      await fs.mkdir(path.join(slugDir, SOLO_SESSION, 'subagents'), { recursive: true });
+      await fs.writeFile(path.join(slugDir, SOLO_SESSION, 'subagents', 'agent-a1111222233334444.jsonl'), '');
+      expect(said(await side.until((s) => s.plannedMode !== undefined, FOLLOW_INTERVAL_MS * 3))).toEqual(['subagents', 'teammates']);
+
+      await fs.rm(path.join(dir, 'sessions', `${process.pid}.json`));
+      const ended = await side.until((s) => s.sessions?.length === 0, FOLLOW_INTERVAL_MS * 3);
+      expect([ended.sessions, ...said(ended)]).toEqual([[], 'subagents', 'teammates']);
+    } finally {
+      main.close();
+      side.close();
+    }
+  }, 30_000);
+
+  it('gives a fork’s read-only tab the mode of the team it shows, and leaves the fork’s own row alone', async () => {
+    const dir = await emptyHome();
+    const PARENT = 'a1b2c3d4-0000-4000-8000-000000000001';
+    const OTHER = '7e1b2c00-9d4e-4f1b-8a77-0c2e6b5d4a32';
+    const slugDir = path.join(dir, 'projects', SLUG);
+    await fs.mkdir(slugDir, { recursive: true });
+    await writeTeamConfig(dir, 'session-a1b2c3d4', PARENT, 'probe-anc');
+    await liveSession(dir, SOLO_SESSION);
+    await fs.writeFile(path.join(slugDir, `${SOLO_SESSION}.jsonl`), `${JSON.stringify({ forkedFrom: { sessionId: PARENT } })}\n${planLine('subagents')}`);
+    await fs.writeFile(path.join(dir, 'sessions', `${process.ppid}.json`), JSON.stringify({ sessionId: PARENT, pid: process.ppid, cwd: process.cwd() }));
+    await fs.writeFile(path.join(slugDir, `${PARENT}.jsonl`), '');
+    await fs.writeFile(path.join(slugDir, `${OTHER}.jsonl`), assistantLine('66666666-6666-4666-8666-666666666666', 'other'));
+    const url = await boot(dir, ['--session', OTHER], null);
+    await sessionsOf(url);
+    const main = await openTab(url, OTHER, 'tab-main');
+    const { first, close } = await openTab(url, SOLO_SESSION, 'tab-side');
+    main.close();
+    close();
+    expect([first.teamName, first.readOnly, ...said(first)]).toEqual(['session-a1b2c3d4', true, 'teammates', undefined]);
+    const row = (id: string) => first.sessions?.find((r) => r.id === id);
+    expect([row(PARENT)?.current, ...said(row(PARENT))]).toEqual([true, 'teammates', undefined]);
+    expect([row(SOLO_SESSION)?.current, ...said(row(SOLO_SESSION))]).toEqual([true, 'solo', 'subagents']);
+  }, 20_000);
+
+  it('leaves a fork’s row alone on its read-only tab when the lead whose team it shows has ended', async () => {
+    const dir = await emptyHome();
+    const PARENT = 'a1b2c3d4-0000-4000-8000-000000000001';
+    const OTHER = '7e1b2c00-9d4e-4f1b-8a77-0c2e6b5d4a32';
+    const slugDir = path.join(dir, 'projects', SLUG);
+    await fs.mkdir(slugDir, { recursive: true });
+    await writeTeamConfig(dir, 'session-a1b2c3d4', PARENT, 'probe-anc');
+    await liveSession(dir, SOLO_SESSION);
+    await fs.writeFile(path.join(slugDir, `${SOLO_SESSION}.jsonl`), `${JSON.stringify({ forkedFrom: { sessionId: PARENT } })}\n`);
+    await fs.writeFile(path.join(slugDir, `${PARENT}.jsonl`), planLine('workflow'));
+    await fs.writeFile(path.join(slugDir, `${OTHER}.jsonl`), assistantLine('66666666-6666-4666-8666-666666666666', 'other'));
+    const url = await boot(dir, ['--session', OTHER], null);
+    await sessionsOf(url);
+    const main = await openTab(url, OTHER, 'tab-main');
+    const { first, close } = await openTab(url, SOLO_SESSION, 'tab-side');
+    main.close();
+    close();
+    expect([first.teamName, first.readOnly, ...said(first)]).toEqual(['session-a1b2c3d4', true, 'teammates', 'workflow']);
+    expect(first.sessions?.map((r) => [r.id, r.current, ...said(r)])).toEqual([[SOLO_SESSION, true, 'solo', undefined]]);
+  }, 20_000);
+
+  it('says the same in the header and on the row of a re-keyed team, whose config names another lead', async () => {
+    const dir = await rekeyedHome();
+    const OTHER = '7e1b2c00-9d4e-4f1b-8a77-0c2e6b5d4a32';
+    const slugDir = path.join(dir, 'projects', SLUG);
+    await fs.writeFile(path.join(slugDir, `${SOLO_SESSION}.jsonl`), planLine('workflow'));
+    await fs.writeFile(path.join(slugDir, `${OTHER}.jsonl`), assistantLine('66666666-6666-4666-8666-666666666666', 'other'));
+    const url = await boot(dir, ['--session', OTHER], null);
+    await sessionsOf(url);
+    const main = await openTab(url, OTHER, 'tab-main');
+    const { first, close } = await openTab(url, SOLO_SESSION, 'tab-side');
+    main.close();
+    close();
+    expect((await selectSession(url, SOLO_SESSION)).status).toBe(200);
+    for (const state of [first, await snapshot(url)]) {
+      expect(state.teamName).toBe('rekeyed-team');
+      expect([said(state), said(ownRow(state))]).toEqual([['teammates', 'workflow'], ['teammates', 'workflow']]);
+    }
+  }, 20_000);
+
+  it('sends a plan decided by a headless session on screen, which has no row to change', async () => {
+    const dir = await emptyHome();
+    await fs.mkdir(path.join(dir, 'projects', SLUG), { recursive: true });
+    await liveSession(dir, SOLO_SESSION);
+    const file = path.join(dir, 'projects', SLUG, `${SOLO_SESSION}.jsonl`);
+    await fs.writeFile(file, `${JSON.stringify({ type: 'user', entrypoint: 'sdk-cli', message: { role: 'user', content: 'go' } })}\n`);
+    const url = await boot(dir, ['--session', SOLO_SESSION], null);
+    expect(await sessionsOf(url)).toEqual([]);
+    const tab = await openTab(url, SOLO_SESSION, 'tab-one');
+    try {
+      expect(said(tab.first)).toEqual(['solo', undefined]);
+      await fs.appendFile(file, planLine('teammates'));
+      // The line itself reaches the tab at once, with the facts of the last tick.
+      expect(said(await tab.until((s) => s.plannedMode !== undefined, FOLLOW_INTERVAL_MS * 3))).toEqual(['solo', 'teammates']);
+    } finally {
+      tab.close();
+    }
+  }, 20_000);
+
+  it('names the harness on the frame and on every row, and knows no session of one it has no adapter for', async () => {
+    const dir = await emptyHome();
+    await fs.mkdir(path.join(dir, 'projects', SLUG), { recursive: true });
+    await liveSession(dir, SOLO_SESSION);
+    const url = await boot(dir, ['--session', SOLO_SESSION], null);
+
+    const rows = await sessionsOf(url);
+    expect(rows.map((r) => [r.id, r.harness])).toEqual([[SOLO_SESSION, 'claude']]);
+    const state = await snapshot(url);
+    expect(state.harness).toBe('claude');
+    expect(state.harnesses?.map((h) => h.label)).toEqual(['claude']);
+
+    expect((await selectSession(url, `codex__${SOLO_SESSION}`)).status).toBe(404);
+    expect((await snapshot(url)).watching).toEqual({ kind: 'session', id: SOLO_SESSION });
+  }, 20_000);
+
+  it('keeps running, through the idle ticks and a SessionEnd, while it cannot read whether a session is running', async () => {
+    home = await layout();
+    await fs.rm(path.join(home, 'sessions'), { recursive: true });
+    await fs.writeFile(path.join(home, 'sessions'), 'not a folder');
+    const url = await boot(home, [], null);
+    const exited = new Promise<string>((resolve) => {
+      const timer = setTimeout(() => resolve('still running'), FOLLOW_INTERVAL_MS * (IDLE_EXIT_TICKS + 2));
+      child!.on('exit', (code) => {
+        clearTimeout(timer);
+        child = null;
+        resolve(`exited with ${code}`);
+      });
+    });
+    expect((await postHook(url, { hook_event_name: 'SessionEnd', session_id: SOLO_SESSION })).status).toBe(200);
+    expect(await exited).toBe('still running');
+  }, FOLLOW_INTERVAL_MS * (IDLE_EXIT_TICKS + 5));
 });

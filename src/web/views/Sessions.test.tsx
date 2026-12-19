@@ -3,14 +3,17 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 import type { PastSession } from '../../shared/domain';
+import { HarnessesContext } from '../state/useHarnesses';
 import { useSettings } from '../state/useSettings';
 import { SwitchContext, type SwitchOutcome } from '../state/useSwitch';
-import { FIXTURE_NOW, sampleSessions } from '../test/state-fixture';
+import { FIXTURE_NOW, SAMPLE_HARNESSES, sampleSessions } from '../test/state-fixture';
 import { Sessions, type SessionsProps } from './Sessions';
 
 const LIVE = sampleSessions();
 const past = (n: number, over: Partial<PastSession> = {}): PastSession => ({
   id: `eeeeeeee-0000-4000-8000-${String(n).padStart(12, '0')}`,
+  harness: 'claude',
+  observedMode: 'solo',
   title: `ended ${n}`,
   folder: '/Users/dev/code/octo',
   resumeFrom: '/Users/dev/code/octo',
@@ -41,9 +44,11 @@ afterEach(() => {
 async function show(over: Partial<SessionsProps> = {}) {
   const appearance = renderHook(() => useSettings(undefined)).result.current;
   const page = (extra: Partial<SessionsProps>) => (
-    <SwitchContext.Provider value={{ switchTo, openSessions: vi.fn() }}>
-      <Sessions live={LIVE} here={LIVE[0].id} now={FIXTURE_NOW} appearance={appearance} onLeave={onLeave} {...over} {...extra} />
-    </SwitchContext.Provider>
+    <HarnessesContext.Provider value={SAMPLE_HARNESSES}>
+      <SwitchContext.Provider value={{ switchTo, openSessions: vi.fn() }}>
+        <Sessions live={LIVE} here={LIVE[0].id} now={FIXTURE_NOW} appearance={appearance} onLeave={onLeave} {...over} {...extra} />
+      </SwitchContext.Provider>
+    </HarnessesContext.Provider>
   );
   const view = render(page({}));
   await waitFor(() => expect(screen.queryByText('reading sessions…')).toBeNull());
@@ -52,6 +57,23 @@ async function show(over: Partial<SessionsProps> = {}) {
 
 const titles = (section: string) =>
   within(screen.getByTestId(section)).queryAllByTestId('session-title').map((el) => el.textContent);
+
+const badges = (section: string) =>
+  within(screen.getByTestId(section)).queryAllByTestId('session-badge').map((el) => el.textContent);
+
+it('labels every session with its harness and mode, live and ended', async () => {
+  listing = [past(1, { observedMode: 'workflow' }), past(2)];
+  await show();
+  expect(badges('sessions-live')).toEqual(['claude · teammates', 'claude · subagents', 'claude · solo']);
+  expect(badges('sessions-ended')).toEqual(['claude · workflow', 'claude · solo']);
+});
+
+it('writes a plan after the title only when the session did something else', async () => {
+  listing = [past(1, { observedMode: 'subagents', plannedMode: 'subagents' }), past(2, { plannedMode: 'teammates' })];
+  await show();
+  expect(screen.getAllByTestId('planned-mode').map((el) => el.textContent)).toEqual(['planned teammates']);
+  expect(titles('sessions-ended')).toEqual(['ended 1', 'ended 2']);
+});
 
 it('lists live sessions above ended ones, and marks the one on screen', async () => {
   await show();

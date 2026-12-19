@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { SubagentTree, WorkflowRun } from '../../shared/domain';
+import type { SessionMode } from '../../shared/session-mode';
 import { clockLabel } from '../format';
 import { DEFAULT_SETTINGS } from '../state/useSettings';
 import { cssVarsFor, DENSITY } from '../themes';
@@ -57,7 +58,7 @@ const APPEARANCE = {
 
 function renderWorkflow(
   run: WorkflowRun = FINISHED,
-  extra: { runs?: WorkflowRun[]; backToTeam?: string; subagents?: SubagentTree } = {},
+  extra: { runs?: WorkflowRun[]; backToTeam?: string; subagents?: SubagentTree; observedMode?: SessionMode } = {},
 ) {
   const onTeamsOpenChange = vi.fn();
   const onSelectRun = vi.fn();
@@ -75,6 +76,8 @@ function renderWorkflow(
       appearance={APPEARANCE}
       subagents={extra.subagents}
       sessions={[]}
+      harness="claude"
+      observedMode={extra.observedMode ?? 'workflow'}
     />,
   );
   return { ...result, onTeamsOpenChange, onSelectRun };
@@ -86,7 +89,12 @@ describe('Workflow', () => {
   it('badges itself workflow — a workflow is not a team', () => {
     renderWorkflow();
     expect(screen.getByTestId('bar-wordmark').textContent).toBe('team8-ai');
-    expect(screen.getByTestId('team-mode').textContent).toBe('workflow');
+    expect(screen.getByTestId('session-mode').textContent).toBe('workflow');
+  });
+
+  it('keeps the session’s own mode over a run opened from a team', () => {
+    renderWorkflow(FINISHED, { observedMode: 'teammates' });
+    expect(screen.getByTestId('session-mode').textContent).toBe('teammates');
   });
 
   it('names the workflow and its run id in the picker slot', () => {

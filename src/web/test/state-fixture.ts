@@ -10,6 +10,7 @@ import type {
   TeamState,
 } from '../../shared/domain';
 import type { TokenSplit } from '../../shared/cost';
+import type { HarnessInfo } from '../../shared/harness';
 
 const OPUS = { contextLimit: 1_000_000, compactAt: 967_000 };
 const HAIKU = { contextLimit: 200_000, compactAt: 167_000 };
@@ -103,6 +104,17 @@ export function sampleMail(): MailMessage[] {
   ];
 }
 
+export const SAMPLE_HARNESSES: HarnessInfo[] = [
+  {
+    id: 'claude',
+    label: 'claude',
+    capabilities: {
+      teams: true, workflows: true, messaging: true, approvals: true, tasks: true,
+      tokenUsage: true, cost: true, exactTimestamps: true, brief: true,
+    },
+  },
+];
+
 export function sampleTeamState(): TeamState {
   const agents: Agent[] = config.members.map((m) => {
     const t = TUNING[m.name];
@@ -165,6 +177,9 @@ export function sampleTeamState(): TeamState {
     mail: sampleMail(),
     needsYou: [],
     readOnly: false,
+    harness: 'claude',
+    harnesses: SAMPLE_HARNESSES,
+    observedMode: 'teammates',
     sessions: sampleSessions(),
   };
 }
@@ -178,9 +193,11 @@ export function sampleSessions(): SessionRow[] {
   return [
     {
       id: config.leadSessionId,
+      harness: 'claude',
       team: config.name,
       title: 'agents-team-console-design',
       members: config.members.length,
+      observedMode: 'teammates',
       folder: '/Users/dev/code/octo',
       branch: 'fix/engine-latency-and-frame-size',
       busy: true,
@@ -188,8 +205,10 @@ export function sampleSessions(): SessionRow[] {
     },
     {
       id: 'b5129c7b-a009-4de3-9a42-4664d1214f39',
+      harness: 'claude',
       title: 'session-b5129c7b',
       members: 1,
+      observedMode: 'solo',
       folder: '/Users/dev/code/octo',
       branch: 'main',
       busy: false,
@@ -197,8 +216,10 @@ export function sampleSessions(): SessionRow[] {
     },
     {
       id: 'c1a2b3c4-0000-4000-8000-000000000003',
+      harness: 'claude',
       title: 'hatch api',
       members: 1,
+      observedMode: 'subagents',
       folder: '/Users/dev/code/hatch',
       busy: true,
       current: false,

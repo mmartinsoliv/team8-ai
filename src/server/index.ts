@@ -1,8 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
-import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { openStore, type Store, type EventKind, type StoredEvent } from './store';
 import { project, transcriptHistory, transcriptLineText } from './project';
@@ -21,20 +19,21 @@ import { autoTeam, teamOfSession } from './watch';
 import { installedVersion, readBuildInfo, withInstalled } from './build-info';
 import { recordPathFor, writeConsoleRecord } from './console-record';
 import { checkClaudeVersion, readClaudeVersion, runSetup } from './setup';
-import { isPidAlive, recycledSpares } from './lifecycle';
 import { logError, logInfo } from './log';
 import { runMeasure } from './measure/cli';
 import type { TeamConfig } from '../shared/roster';
-import type { DecidedMode, PastSession, SessionRow, TeamSummary, TeamState, Watching } from '../shared/domain';
-
-const execFileAsync = promisify(execFile);
+import {
+  discoverTeam, forkChainOf, modeOfSession, readSessions, sessionProjectDir, walkTeams, workflowScriptOf,
+  type SessionFacts, type TeamWalk,
+} from './harness/claude/discovery';
+import { createClaudeHarness } from './harness/claude';
+import { transcriptMeta } from './harness/claude/transcript-meta';
+import { createRegistry, markCurrent } from './harness/registry';
+import { parseSessionKey } from '../shared/harness';
+import { higherMode, observedModeOf, type SessionMode } from '../shared/session-mode';
+import type { DecidedMode, SessionRow, TeamState, Watching, WorkflowRun } from '../shared/domain';
 
 export const DEFAULT_PORT = 4823;
-/**
- * How recently a team's files must have moved for it to read as live, in the
- * picker and for the `auto` watch.
- */
-export const IDLE_GRACE_MS = 10 * 60 * 1000;
 /**
  * How often the console checks whether a real team has appeared beside the one
  * it is showing. Short: this is the gap between spawning a teammate and seeing
@@ -136,1118 +135,6 @@ export function parseArgs(argv: string[]): Cli {
   };
 }
 
-export interface DiscoveredTeam {
-  teamName: string;
-  leadSessionId: string;
-  projectSlug: string;
-}
-
-function toDiscovered(config: TeamConfig): DiscoveredTeam {
-  const leadCwd = config.members.find((m) => m.agentId === config.leadAgentId)?.cwd ?? '';
-  return {
-    teamName: config.name,
-    leadSessionId: config.leadSessionId,
-    projectSlug: leadCwd.replace(/[^a-zA-Z0-9]/g, '-'),
-  };
-}
-
-export async function discoverTeam(
-  teamsRoot: string,
-  sessionsRoot: string,
-  explicitTeam?: string,
-  opts: { session?: string; projectsRoot?: string } = {},
-): Promise<DiscoveredTeam | null> {
-  if (explicitTeam) {
-    // The launcher can name a team before its directory exists at all (it
-    // announces before the spawn that creates config.json). Falling through
-    // to the scan below would let discovery latch onto a different,
-    // already-existing team and never let go — worse than reporting unknown.
-    const config = await readJsonSafe<TeamConfig>(path.join(teamsRoot, explicitTeam, 'config.json'));
-    return config ? toDiscovered(config) : null;
-  }
-
-  const walk = await walkTeams(teamsRoot, sessionsRoot, '', opts.projectsRoot);
-  // A named session is shown as itself unless it drives a team — any other
-  // team on the machine is somebody else's work.
-  const best = opts.session
-    ? teamOfSession(walk.teams, walk.drivers, await forkChainOf(opts.projectsRoot, opts.session))
-    : autoTeam(walk.teams);
-  if (!best) return null;
-  const config = await readJsonSafe<TeamConfig>(path.join(teamsRoot, best.name, 'config.json'));
-  return config ? toDiscovered(config) : null;
-}
-
-/**
- * Session ids whose recorded pid is still running. The file is named for the
- * PID and carries the session id INSIDE it — `sessions/<sessionId>.json` does
- * not exist on a real machine.
- */
-interface SessionFacts {
-  live: Set<string>;
-  /**
-   * sessionId -> mid-turn, read from the sidecar's `status` field. A sidecar
-   * with no `status` (older Claude Code) is treated as busy, so those
-   * sessions keep today's behaviour: live for as long as the pid answers.
-   */
-  busy: Set<string>;
-  /** sessionId -> the conversation name `/branch` writes, used as the row's goal. */
-  names: Map<string, string>;
-  /**
-   * sessionId -> the cwd it STARTED in, never updated when the session `cd`s.
-   * A resolution hint for `sessionProjectDir` and the tree to diffstat — not
-   * where the session's files are, which is the slug fixed at transcript
-   * creation.
-   */
-  cwds: Map<string, string>;
-}
-
-async function readSessions(sessionsRoot: string): Promise<SessionFacts> {
-  const facts: SessionFacts = { live: new Set(), busy: new Set(), names: new Map(), cwds: new Map() };
-  let entries: string[];
-  try {
-    entries = await fs.readdir(sessionsRoot);
-  } catch {
-    return facts;
-  }
-  const docs: { sessionId: string; pid?: number; name?: string; cwd?: string; status?: string }[] = [];
-  for (const entry of entries) {
-    if (!entry.endsWith('.json')) continue;
-    const doc = await readJsonSafe<{
-      sessionId?: string;
-      pid?: number;
-      name?: string;
-      cwd?: string;
-      status?: string;
-    }>(path.join(sessionsRoot, entry));
-    if (typeof doc?.sessionId !== 'string') continue;
-    docs.push({ sessionId: doc.sessionId, pid: doc.pid, name: doc.name, cwd: doc.cwd, status: doc.status });
-  }
-
-  // A pid that answers is not proof the session behind it is still there:
-  // Claude Code recycles a finished background session's process into its spare
-  // pool, where it survives for hours. Asked once for every pid, not per row.
-  const spares = await recycledSpares(
-    docs.map((d) => d.pid).filter((p): p is number => typeof p === 'number'),
-  );
-
-  for (const doc of docs) {
-    if (typeof doc.pid === 'number' && isPidAlive(doc.pid) && !spares.has(doc.pid)) {
-      facts.live.add(doc.sessionId);
-    }
-    if (doc.status !== 'idle') facts.busy.add(doc.sessionId);
-    if (typeof doc.name === 'string' && doc.name !== '') facts.names.set(doc.sessionId, doc.name);
-    if (typeof doc.cwd === 'string' && doc.cwd !== '') facts.cwds.set(doc.sessionId, doc.cwd);
-  }
-  return facts;
-}
-
-/**
- * The branch a team is on. `branch` reaches the header via the statusline hook,
- * which is push-only and only ever describes the CURRENT session — so for every
- * other team in the listing it has to come off disk. Reading .git/HEAD beats
- * spawning git per team: one small file, no subprocess, and a detached HEAD
- * simply yields nothing rather than a bogus name.
- */
-/**
- * A session's own title and branch, read from its transcript: the last
- * `custom-title` is the latest /rename, the last `ai-title` Claude Code's own
- * title for it, the last `gitBranch` where the session was when it last wrote.
- * The live-process sidecar carries a name only while the process runs, so an
- * ended session was a bare `session-…` without this, and every row showed the
- * folder's CURRENT branch rather than its own.
- *
- * Searched from the end with a native byte search rather than parsed line by
- * line, and remembered with the byte offset reached: an ended transcript is read
- * once, a live one only for what it appended since. A quoted mention of these
- * records inside a message is stored escaped, so the markers only match real
- * records; a stray unescaped one on some other record is skipped by type.
- */
-interface TranscriptFacts {
-  customTitle?: string;
-  aiTitle?: string;
-  branch?: string;
-  entrypoint?: string;
-  mode?: DecidedMode;
-  cwd?: string;
-  lastCwd?: string;
-  /** What {@link firstAsk} found. */
-  prompt?: string;
-  command?: string;
-  spoke?: boolean;
-  /** Read from its first byte, so a prompt found in an append is the first one. */
-  fromTop?: boolean;
-}
-const transcriptFacts = new Map<string, { offset: number; facts: TranscriptFacts }>();
-
-function lastRecordField(buf: Buffer, type: string, key: string): string | undefined {
-  const marker = `"type":"${type}"`;
-  for (let at = buf.lastIndexOf(marker); at >= 0; at = at > 0 ? buf.lastIndexOf(marker, at - 1) : -1) {
-    const start = buf.lastIndexOf(0x0a, at) + 1;
-    const end = buf.indexOf(0x0a, at);
-    try {
-      const record = JSON.parse(buf.subarray(start, end < 0 ? buf.length : end).toString('utf8')) as Record<string, unknown>;
-      const value = record[key];
-      if (record.type === type && typeof value === 'string' && value !== '') return value;
-    } catch {
-      // Not a whole record; keep looking further back.
-    }
-  }
-  return undefined;
-}
-
-function firstEntrypoint(buf: Buffer): string | undefined {
-  const marker = '"entrypoint":"';
-  const at = buf.indexOf(marker);
-  if (at < 0) return undefined;
-  const from = at + marker.length;
-  const end = buf.indexOf(0x22, from);
-  return end > from ? buf.subarray(from, end).toString('utf8') : undefined;
-}
-
-// `undefined` means this chunk had no `gitBranch` marker at all — the caller
-// keeps whatever branch an earlier chunk already found. `null` means it did,
-// and the tree was in a detached HEAD when it wrote — same as `branchOf`'s own
-// read of .git/HEAD, not a name worth showing, but a real answer that must
-// replace a stale branch from before the session went detached.
-function lastBranch(buf: Buffer): string | null | undefined {
-  const marker = '"gitBranch":"';
-  const at = buf.lastIndexOf(marker);
-  if (at < 0) return undefined;
-  const from = at + marker.length;
-  const end = buf.indexOf(0x22, from);
-  const branch = end > from ? buf.subarray(from, end).toString('utf8') : undefined;
-  return branch === 'HEAD' ? null : branch;
-}
-
-/**
- * The cwds this transcript records, walking backwards: `last` is the newest
- * record's — where the session last worked, which is the folder its row lists
- * under — and `filedUnder` the newest whose slug is the project dir's own name.
- *
- * Every record carries the LIVE cwd, which moves when the session `cd`s, while
- * the dir is named for where it started — so a record can name another folder
- * entirely (a worktree session opens with dozens naming the parent checkout).
- * Only a cwd that slugs back to `slug` can be the one this dir stands for.
- */
-function lastCwds(buf: Buffer, slug: string): { last?: string; filedUnder?: string } {
-  const marker = '"cwd":"';
-  let last: string | undefined;
-  for (let at = buf.lastIndexOf(marker); at >= 0; at = at > 0 ? buf.lastIndexOf(marker, at - 1) : -1) {
-    const from = at + marker.length;
-    const end = buf.indexOf(0x22, from);
-    if (end <= from) continue;
-    const cwd = buf.subarray(from, end).toString('utf8');
-    last ??= cwd;
-    if (cwd.replace(/[^a-zA-Z0-9]/g, '-') === slug) return { last, filedUnder: cwd };
-  }
-  return { last };
-}
-
-/**
- * The mode `team8-ai:tasks` decided, read off the lead's own write of the run
- * log: the `mode: <x> — <reason>` line of `docs/team8-ai/runs/<batch>.md`. Only a
- * tool_use record counts — the skill text arrives as a user record and quotes
- * the same line as an example — and the template's `mode: subagents | teammates …`
- * has no dash after the first word, so an unfilled log decides nothing.
- */
-const DECIDED_MODE = /mode: (subagents|teammates|workflow) —/g;
-
-function lastDecidedMode(buf: Buffer): DecidedMode | undefined {
-  const marker = 'docs/team8-ai/runs/';
-  let at = buf.lastIndexOf(marker);
-  while (at >= 0) {
-    const start = buf.lastIndexOf(0x0a, at) + 1;
-    const end = buf.indexOf(0x0a, at);
-    const line = buf.subarray(start, end < 0 ? buf.length : end).toString('utf8');
-    if (line.includes('"tool_use"')) {
-      let found: DecidedMode | undefined;
-      for (const m of line.matchAll(DECIDED_MODE)) found = m[1] as DecidedMode;
-      if (found) return found;
-    }
-    at = start > 0 ? buf.lastIndexOf(marker, start - 1) : -1;
-  }
-  return undefined;
-}
-
-const PROMPT_LENGTH = 80;
-
-/**
- * What the operator first asked, for a session nothing ever titled, the way
- * /resume names it. Claude Code's own wrappers (`<command-name>`, caveats) all
- * open with a tag, so those are not prompts; the first command is kept for a
- * session that was only ever commands. `spoke` is the marker alone, so one
- * record too big for the window still counts as somebody having spoken.
- */
-function firstAsk(buf: Buffer): { prompt?: string; command?: string; spoke: boolean } {
-  const marker = '"type":"user"';
-  let command: string | undefined;
-  let spoke = false;
-  for (const line of buf.toString('utf8').split('\n')) {
-    if (!line.includes(marker)) continue;
-    spoke = true;
-    let record: { type?: unknown; isMeta?: unknown; toolUseResult?: unknown; message?: { content?: unknown } };
-    try {
-      record = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (record.type !== 'user' || record.isMeta || record.toolUseResult !== undefined) continue;
-    const content = record.message?.content;
-    const text = Array.isArray(content)
-      ? (content as { type?: unknown; text?: unknown }[]).find((b) => b?.type === 'text')?.text
-      : content;
-    if (typeof text !== 'string' || text.trim() === '') continue;
-    if (!text.trimStart().startsWith('<')) {
-      const flat = text.replace(/\s+/g, ' ').trim();
-      return { prompt: flat.length > PROMPT_LENGTH ? `${flat.slice(0, PROMPT_LENGTH - 1)}…` : flat, command, spoke };
-    }
-    command ??= /<command-name>([^<]+)</.exec(text)?.[1].trim();
-  }
-  return { command, spoke };
-}
-
-/** First read of a transcript: this much from the end, plus HEAD_WINDOW from the start. */
-export const TAIL_WINDOW = 256 * 1024;
-/** `entrypoint` sits on the first record, so the head is read once, separately. */
-export const HEAD_WINDOW = 64 * 1024;
-
-export async function transcriptMeta(
-  file: string,
-): Promise<{
-  title?: string;
-  branch?: string;
-  entrypoint?: string;
-  mode?: DecidedMode;
-  cwd?: string;
-  lastCwd?: string;
-  prompt?: string;
-  command?: string;
-  spoke?: boolean;
-}> {
-  let size: number;
-  try {
-    size = (await fs.stat(file)).size;
-  } catch {
-    return {};
-  }
-  const known = transcriptFacts.get(file);
-  const first = !known || known.offset > size;
-  // A first read of a big file starts TAIL_WINDOW from the end, at the next
-  // record boundary; a title or branch written earlier and never rewritten is
-  // not seen, and the row falls back to the sidecar name or the session id.
-  let offset = first ? Math.max(0, size - TAIL_WINDOW) : known.offset;
-  const facts: TranscriptFacts = first ? {} : { ...known.facts };
-  // Once a prompt is found nothing later can change it, so a live session's
-  // appends are never searched again.
-  const learnAsk = (buf: Buffer) => {
-    if (facts.prompt) return;
-    const ask = firstAsk(buf);
-    facts.prompt = ask.prompt;
-    facts.command ??= ask.command;
-    facts.spoke = facts.spoke || ask.spoke;
-  };
-  if (size > offset) {
-    const handle = await fs.open(file, 'r');
-    try {
-      if (first && offset > 0) {
-        // Written on the first record, so only a read from the top can see it.
-        const head = Buffer.alloc(Math.min(HEAD_WINDOW, size));
-        await handle.read(head, 0, head.length, 0);
-        facts.entrypoint = firstEntrypoint(head);
-        learnAsk(head);
-        // The tail of a session that moved never names the folder it is filed
-        // under; its first records do. A newer match below still wins.
-        facts.cwd = lastCwds(head, path.basename(path.dirname(file))).filedUnder;
-      }
-      let read = Buffer.alloc(size - offset);
-      await handle.read(read, 0, read.length, offset);
-      if (first && offset > 0) {
-        // Skip the partial record the window landed inside.
-        const cut = read.indexOf(0x0a) + 1;
-        offset += cut;
-        read = read.subarray(cut);
-      }
-      // Whole lines only: a record being written right now is read next time.
-      const whole = read.subarray(0, read.lastIndexOf(0x0a) + 1);
-      if (first) facts.fromTop = offset === 0;
-      // Past a gap nobody read, the next prompt is a later one, not the first.
-      if (facts.fromTop) learnAsk(whole);
-      // The only user record can sit past the head of a big file.
-      facts.spoke = facts.spoke || whole.includes('"type":"user"');
-      facts.customTitle = lastRecordField(whole, 'custom-title', 'customTitle') ?? facts.customTitle;
-      facts.aiTitle = lastRecordField(whole, 'ai-title', 'aiTitle') ?? facts.aiTitle;
-      const foundBranch = lastBranch(whole);
-      facts.branch = foundBranch === null ? undefined : (foundBranch ?? facts.branch);
-      facts.mode = lastDecidedMode(whole) ?? facts.mode;
-      // `file` is `<projectsRoot>/<slug>/<id>.jsonl` at every call site, so the
-      // parent's name is the slug the cwd has to match.
-      const cwds = lastCwds(whole, path.basename(path.dirname(file)));
-      facts.cwd = cwds.filedUnder ?? facts.cwd;
-      facts.lastCwd = cwds.last ?? facts.lastCwd;
-      if (first && offset === 0) facts.entrypoint = firstEntrypoint(whole);
-      transcriptFacts.set(file, { offset: offset + whole.length, facts });
-    } finally {
-      await handle.close();
-    }
-  }
-  return {
-    title: facts.customTitle ?? facts.aiTitle,
-    branch: facts.branch,
-    entrypoint: facts.entrypoint,
-    mode: facts.mode,
-    cwd: facts.cwd,
-    lastCwd: facts.lastCwd,
-    prompt: facts.prompt,
-    command: facts.command,
-    spoke: facts.spoke,
-  };
-}
-
-async function branchOf(cwd: string | undefined): Promise<string | undefined> {
-  if (!cwd) return undefined;
-  try {
-    const head = await fs.readFile(path.join(cwd, '.git', 'HEAD'), 'utf8');
-    const ref = /^ref:\s+refs\/heads\/(.+)$/m.exec(head.trim());
-    return ref ? ref[1] : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * How much work is sitting uncommitted in a team's tree.
- *
- * `branchOf` above deliberately avoids a subprocess; this one cannot. A
- * diffstat means reading the index and diffing blobs, which is git's job and
- * nobody else's — so the listing pays for it once per DIRECTORY rather than
- * once per team, since several sessions open on one repo is ordinary.
- *
- * The timeout is not decoration: this runs on every follower tick, and a git
- * that never returns is a frame whose rows never refresh.
- */
-const GIT_TIMEOUT_MS = 2000;
-
-async function diffstatOf(cwd: string | undefined): Promise<TeamSummary['diffstat']> {
-  if (!cwd) return undefined;
-  try {
-    const { stdout } = await execFileAsync('git', ['diff', '--shortstat', 'HEAD'], {
-      cwd,
-      timeout: GIT_TIMEOUT_MS,
-      maxBuffer: 64 * 1024,
-    });
-    return parseShortstat(stdout);
-  } catch {
-    // Not a repo, no git on PATH, no HEAD to diff against yet, or a tree so
-    // large the read timed out. None of those is a number to report.
-    return undefined;
-  }
-}
-
-/** ` 3 files changed, 14 insertions(+), 2 deletions(-)` — either clause can be absent. */
-export function parseShortstat(out: string): TeamSummary['diffstat'] {
-  const added = Number(/(\d+) insertions?\(\+\)/.exec(out)?.[1] ?? 0);
-  const removed = Number(/(\d+) deletions?\(-\)/.exec(out)?.[1] ?? 0);
-  return added === 0 && removed === 0 ? undefined : { added, removed };
-}
-
-/**
- * config.json is rewritten only when membership changes, so a team that has
- * done nothing all day but exchange mail would read as idle on its mtime alone.
- * The team's own event log is not usable here: it exists only for teams this
- * console has already watched, which is the opposite of the paging-back case.
- */
-async function lastActivityOf(teamDir: string, configMtimeMs: number): Promise<number> {
-  let latest = configMtimeMs;
-  let entries: string[];
-  try {
-    entries = await fs.readdir(path.join(teamDir, 'inboxes'));
-  } catch {
-    return latest;
-  }
-  for (const entry of entries) {
-    // `.json.lock` ends in `.lock`, so this also excludes the lockfile siblings.
-    if (!entry.endsWith('.json')) continue;
-    try {
-      const st = await fs.stat(path.join(teamDir, 'inboxes', entry));
-      if (st.mtimeMs > latest) latest = st.mtimeMs;
-    } catch {
-      // Vanished between readdir and stat.
-    }
-  }
-  return latest;
-}
-
-/**
- * The newest workflow run in one session, for the picker's row.
- *
- * A run leaves two files, in two DIFFERENT subtrees of the same session:
- *
- *   <session>/subagents/workflows/<runId>/journal.jsonl   while it runs
- *   <session>/workflows/<runId>.json                      once it terminates
- *
- * so the snapshot's existence, not the journal's age, is what ends a run — a
- * run that finished a minute ago has a journal as fresh as a running one's.
- * The age is only here for the run killed mid-flight, whose snapshot never
- * lands and which would otherwise read as running for good.
- *
- * One stat per run directory, and for the winner alone one stat and one small
- * read — the snapshot is the only place the run's name exists.
- */
-/**
- * How many Task-subagent transcripts sit under a session — the picker's second
- * member-count exception (decision 23). One readdir, no reads: the count is a
- * row's activity cell, not an ingest. `workflows` is a directory and the match
- * wants a `.jsonl` file, so a session that only ever ran workflows counts zero.
- */
-async function subagentCountOf(sessionDir: string | null): Promise<number> {
-  if (!sessionDir) return 0;
-  try {
-    const entries = await fs.readdir(path.join(sessionDir, 'subagents'));
-    return entries.filter((e) => /^agent-.*\.jsonl$/.test(e)).length;
-  } catch {
-    return 0;
-  }
-}
-
-async function workflowOf(
-  sessionDir: string | null,
-  now: number,
-): Promise<TeamSummary['workflow']> {
-  if (!sessionDir) return undefined;
-  const runsDir = path.join(sessionDir, 'subagents', 'workflows');
-  let entries: string[];
-  try {
-    entries = await fs.readdir(runsDir);
-  } catch {
-    return undefined;
-  }
-  let runId = '';
-  let journalMtimeMs = 0;
-  for (const entry of entries) {
-    try {
-      const st = await fs.stat(path.join(runsDir, entry, 'journal.jsonl'));
-      if (st.mtimeMs > journalMtimeMs) {
-        journalMtimeMs = st.mtimeMs;
-        runId = entry;
-      }
-    } catch {
-      // Not a run directory, or its journal is gone — either way, not a run.
-    }
-  }
-  if (!runId) return undefined;
-
-  const snapshot = path.join(sessionDir, 'workflows', `${runId}.json`);
-  let ended = false;
-  try {
-    ended = (await fs.stat(snapshot)).isFile();
-  } catch {
-    // No snapshot: still running, or killed before it could write one.
-  }
-  const name = ended ? await workflowNameOf(snapshot) : undefined;
-  return {
-    runId,
-    ...(name ? { name } : {}),
-    live: !ended && now - journalMtimeMs < IDLE_GRACE_MS,
-  };
-}
-
-/**
- * Deliberately not `readJsonSafe`: its retry exists for files rewritten under
- * us, and a snapshot is written once. A torn or nameless one simply has no name
- * to give, which the row already renders as the run id.
- */
-async function workflowNameOf(snapshot: string): Promise<string | undefined> {
-  try {
-    const raw = JSON.parse(await fs.readFile(snapshot, 'utf8')) as { workflowName?: unknown };
-    return typeof raw.workflowName === 'string' && raw.workflowName ? raw.workflowName : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The first entry of `dir` the caller recognises, joined — never a built path. */
-async function entryIn(dir: string, match: (entry: string) => boolean): Promise<string | null> {
-  try {
-    const entry = (await fs.readdir(dir)).find(match);
-    return entry === undefined ? null : path.join(dir, entry);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * One run's script, for `GET /api/workflow/:runId/script`. The frame never
- * carries it — `leanRun` strips it, at 65% of the model's bytes — so this is
- * where a view that wants the source gets it.
- *
- * Two copies exist, and they are not the same file:
- *
- *   <session>/workflows/scripts/<name>-<runId>.js   as executed, from run START
- *   <session>/workflows/<runId>.json  → `script`    inline, once it terminated
- *
- * The first wins, and is why a LIVE run can show its source at all. Neither is
- * `snapshot.scriptPath`, which points at the original in the repo and may have
- * been edited since.
- *
- * `runId` comes from the browser and is about to name a file, so it is gated
- * twice and interpolated into a path neither time: it must name a run already
- * ingested off disk, and it is then matched against real directory entries.
- */
-export async function workflowScriptOf(
-  sessionDir: string,
-  runId: string,
-  knownRuns: ReadonlySet<string>,
-): Promise<{ source: 'as-executed' | 'snapshot'; path: string; script: string } | null> {
-  if (!knownRuns.has(runId)) return null;
-
-  const workflows = path.join(sessionDir, 'workflows');
-  const asExecuted = await entryIn(path.join(workflows, 'scripts'), (e) => e.endsWith(`-${runId}.js`));
-  if (asExecuted) {
-    try {
-      return { source: 'as-executed', path: asExecuted, script: await fs.readFile(asExecuted, 'utf8') };
-    } catch {
-      // Deleted under us; the snapshot below may still hold a copy.
-    }
-  }
-
-  const snapshot = await entryIn(workflows, (e) => e === `${runId}.json`);
-  if (!snapshot) return null;
-  const raw = await readJsonSafe<{ script?: unknown }>(snapshot);
-  const script = typeof raw?.script === 'string' && raw.script ? raw.script : null;
-  return script === null ? null : { source: 'snapshot', path: snapshot, script };
-}
-
-/**
- * Every team on the machine, dead ones included — paging back through a team
- * that has ended is the point of the selector, and `departed` already renders
- * one. Metadata only: folding each team's log to report cost or tokens measured
- * 48x this whole listing PER TEAM, on the same thread as the SSE flush.
- *
- * A team is omitted only when it could not be selected: no config.json, one
- * that survives readJsonSafe's retry still unparseable, or one whose name and
- * members are not the right shape. The listing is the definition of selectable,
- * so an entry that renders but cannot be picked would be a trap.
- */
-/**
- * Which teams a live session is actually driving.
- *
- * `config.leadSessionId` cannot answer this: once a team is re-keyed it holds a
- * fresh id belonging to no session, so joining live sessions on it marked every
- * real team `done` while its lead sat there working. The teammates' sidecars
- * can — they live under the lead session's OWN directory and name their team —
- * and looking only under sessions already known to be live keeps this to a
- * handful of reads rather than a walk of every project.
- */
-async function teamsOfLiveSessions(
-  projectsRoot: string,
-  sessions: SessionFacts,
-): Promise<Map<string, string>> {
-  const teams = new Map<string, string>();
-  for (const sessionId of sessions.live) {
-    const sessionDir = await sessionProjectDir(projectsRoot, sessionId, sessions.cwds.get(sessionId));
-    if (!sessionDir) continue;
-    const dir = path.join(sessionDir, 'subagents');
-    let entries: string[];
-    try {
-      entries = await fs.readdir(dir);
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      if (!entry.endsWith('.meta.json')) continue;
-      const meta = await readJsonSafe<{ teamName?: string; taskKind?: string }>(
-        path.join(dir, entry),
-      );
-      if (meta?.taskKind !== 'in_process_teammate') continue;
-      if (typeof meta.teamName === 'string' && meta.teamName !== '') {
-        teams.set(meta.teamName, sessionId);
-      }
-    }
-  }
-  return teams;
-}
-
-/**
- * Where a session's records live — the only thing that makes a config-less
- * session selectable, since it has no config.json to check the way a team does.
- *
- * The slug comes off the session's recorded cwd when there is a record; the
- * scan is the fallback for a session whose `sessions/<id>.json` was never
- * written or has since been reaped, which is exactly the long-lived,
- * team-less session this path exists for.
- *
- * **The transcript counts, not just the directory.** Claude Code writes
- * `<slug>/<sessionId>.jsonl` for every session, but only creates the sibling
- * `<slug>/<sessionId>/` directory once that session spills a tool result or
- * spawns a subagent. A bare solo window has the file and no directory — so
- * requiring the directory 404'd `/api/select-session` for precisely the
- * sessions the route was widened to serve. Returns the DIRECTORY either way,
- * since that is what the caller ingests; it just no longer has to exist yet.
- */
-export async function sessionProjectDir(
-  projectsRoot: string,
-  sessionId: string,
-  cwd?: string,
-): Promise<string | null> {
-  const isDir = async (dir: string): Promise<boolean> => {
-    try {
-      return (await fs.stat(dir)).isDirectory();
-    } catch {
-      return false;
-    }
-  };
-  const isFile = async (file: string): Promise<boolean> => {
-    try {
-      return (await fs.stat(file)).isFile();
-    } catch {
-      return false;
-    }
-  };
-  const found = async (slug: string): Promise<string | null> => {
-    const dir = path.join(projectsRoot, slug, sessionId);
-    if (await isDir(dir)) return dir;
-    return (await isFile(`${dir}.jsonl`)) ? dir : null;
-  };
-  if (cwd) {
-    const hit = await found(cwd.replace(/[^a-zA-Z0-9]/g, '-'));
-    if (hit) return hit;
-  }
-  let slugs: string[];
-  try {
-    slugs = await fs.readdir(projectsRoot);
-  } catch {
-    return null;
-  }
-  for (const slug of slugs) {
-    const hit = await found(slug);
-    if (hit) return hit;
-  }
-  return null;
-}
-
-/** The `forkedFrom` header Claude Code writes as a `/branch`'d transcript's first record. */
-async function forkParentOf(transcript: string): Promise<string | undefined> {
-  let head: string;
-  try {
-    const fh = await fs.open(transcript, 'r');
-    try {
-      const buf = Buffer.alloc(65536);
-      const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
-      head = buf.subarray(0, bytesRead).toString('utf8');
-    } finally {
-      await fh.close();
-    }
-  } catch {
-    return undefined;
-  }
-  try {
-    const first = JSON.parse(head.split('\n', 1)[0]) as { forkedFrom?: { sessionId?: unknown } };
-    const parent = first.forkedFrom?.sessionId;
-    return typeof parent === 'string' && parent !== '' ? parent : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * The session, then each `/branch` ancestor. `/branch` gives the fork a new id
- * but never touches config.json, so a forked lead's team is keyed on an
- * ancestor. Capped at 20 hops, like the launcher's walk.
- */
-export async function forkChainOf(projectsRoot: string | undefined, sessionId: string): Promise<string[]> {
-  const chain = [sessionId];
-  if (!projectsRoot) return chain;
-  while (chain.length <= 20) {
-    const dir = await sessionProjectDir(projectsRoot, chain[chain.length - 1]);
-    const parent = dir ? await forkParentOf(`${dir}.jsonl`) : undefined;
-    if (!parent || chain.includes(parent)) break;
-    chain.push(parent);
-  }
-  return chain;
-}
-
-/** A team's row, named by the session actually driving it. */
-export function toSessionRow(
-  team: TeamSummary,
-  driver: string,
-  facts: { busy: boolean; folder: string; diffstat?: SessionRow['diffstat'] },
-): SessionRow {
-  return {
-    id: driver || team.leadSessionId,
-    team: team.name,
-    title: team.goal ?? team.name,
-    members: team.members,
-    folder: facts.folder,
-    busy: facts.busy,
-    current: team.current,
-    ...(team.branch ? { branch: team.branch } : {}),
-    ...(team.mode ? { mode: team.mode } : {}),
-    ...(team.workflow ? { workflow: team.workflow } : {}),
-    ...(team.subagents ? { subagents: team.subagents } : {}),
-    ...(facts.diffstat ? { diffstat: facts.diffstat } : {}),
-  };
-}
-
-/**
- * The picker's rows: one per session whose process is running, right now.
- * Computed by the follower every tick and carried on the frame, so the cost
- * here is paid continuously — which is why it is O(live sessions) and nothing
- * on disk is enumerated. A past session is reached by resuming it from the
- * terminal, which makes it live and therefore listed.
- */
-export async function listLive(
-  teamsRoot: string,
-  sessionsRoot: string,
-  projectsRoot: string,
-  current: string,
-): Promise<{ rows: SessionRow[]; walk: TeamWalk }> {
-  const walk = await walkTeams(teamsRoot, sessionsRoot, current, projectsRoot);
-  const { sessions, now, leadSessions, adopted } = walk;
-  // One git invocation per DIRECTORY, not per row: two sessions open on the
-  // same repo report the same tree.
-  const diffstats = new Map<string, SessionRow['diffstat']>();
-  const diffstatOfCached = async (folder: string) => {
-    if (!diffstats.has(folder)) diffstats.set(folder, await diffstatOf(folder));
-    return diffstats.get(folder);
-  };
-  const rows: SessionRow[] = [];
-
-  for (const team of walk.teams) {
-    // Cheap records are for discovery, not for the picker.
-    if (!team.leadAlive) continue;
-    const driver = leadSessions.get(team.name) ?? team.leadSessionId;
-    const folder = team.folder ?? sessions.cwds.get(driver) ?? walk.needsDiffstat.get(team.name) ?? '';
-    rows.push(
-      toSessionRow(team, driver, {
-        busy: sessions.busy.has(driver),
-        folder,
-        diffstat: folder ? await diffstatOfCached(folder) : undefined,
-      }),
-    );
-  }
-
-  // A session represented by a team row must not also appear as a bare one.
-  const covered = new Set([
-    ...walk.teams.map((t) => t.leadSessionId),
-    ...walk.teams.flatMap((t) => leadSessions.get(t.name) ?? []),
-    ...adopted,
-  ]);
-  for (const sessionId of sessions.live) {
-    if (covered.has(sessionId)) continue;
-    const cwd = sessions.cwds.get(sessionId);
-    const dir = await sessionProjectDir(projectsRoot, sessionId, cwd);
-    if (!dir) continue;
-    const transcript = await transcriptMeta(`${dir}.jsonl`);
-    // `claude -p` and SDK runs (the console's own briefs, headless reviewers)
-    // are not sessions anyone switches to; /resume leaves them out too.
-    if (transcript.entrypoint === 'sdk-cli') continue;
-    // Where the session last worked — never only the sidecar's started-in
-    // cwd, which filed moved sessions under the wrong folder for good.
-    const folder = transcript.lastCwd ?? cwd;
-    if (!folder) continue;
-    const workflow = await workflowOf(dir, now);
-    const subagents = await subagentCountOf(dir);
-    const diffstat = await diffstatOfCached(folder);
-    const branch = transcript.branch ?? (await branchOf(folder));
-    rows.push({
-      id: sessionId,
-      title: sessions.names.get(sessionId) ?? transcript.title ?? `session-${sessionId.slice(0, 8)}`,
-      members: 1,
-      folder,
-      busy: sessions.busy.has(sessionId),
-      current: sessionId === current,
-      ...(branch ? { branch } : {}),
-      ...(transcript.mode ? { mode: transcript.mode } : {}),
-      ...(workflow ? { workflow } : {}),
-      ...(subagents > 0 ? { subagents } : {}),
-      ...(diffstat ? { diffstat } : {}),
-    });
-  }
-  return { rows, walk };
-}
-
-const TRANSCRIPT_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
-
-/**
- * Every session on the machine whose process is gone, newest first, for
- * `/sessions`. Asked for by a page, never by the follower: it stats every
- * transcript there is. Their facts are remembered by `transcriptMeta`, so only
- * the first call reads them.
- */
-export async function listPast(projectsRoot: string, sessionsRoot: string): Promise<PastSession[]> {
-  const { live } = await readSessions(sessionsRoot);
-  const entriesOf = async (dir: string): Promise<string[]> => {
-    try {
-      return await fs.readdir(dir);
-    } catch {
-      return [];
-    }
-  };
-  const rows: PastSession[] = [];
-  for (const slug of await entriesOf(projectsRoot)) {
-    for (const entry of await entriesOf(path.join(projectsRoot, slug))) {
-      const id = TRANSCRIPT_FILE.exec(entry)?.[1];
-      if (!id || live.has(id)) continue;
-      const file = path.join(projectsRoot, slug, entry);
-      try {
-        const st = await fs.stat(file);
-        if (!st.isFile()) continue;
-        const meta = await transcriptMeta(file);
-        const folder = meta.lastCwd ?? meta.cwd;
-        // `claude -p` and SDK runs are left out by /resume too, and a window
-        // opened and closed without a word has nothing to go back to.
-        if (meta.entrypoint === 'sdk-cli' || !meta.spoke || !folder) continue;
-        const subagents = await subagentCountOf(path.join(projectsRoot, slug, id));
-        rows.push({
-          id,
-          title: meta.title ?? meta.prompt ?? meta.command ?? `session-${id.slice(0, 8)}`,
-          folder,
-          resumeFrom: meta.cwd ?? folder,
-          endedAt: st.mtimeMs,
-          ...(meta.branch ? { branch: meta.branch } : {}),
-          ...(meta.mode ? { mode: meta.mode } : {}),
-          ...(subagents > 0 ? { subagents } : {}),
-        });
-      } catch (err) {
-        // Deleted or locked under us: one row less, never an empty page.
-        logError(`list ${id}`, err);
-      }
-    }
-  }
-  return rows.sort((a, b) => b.endedAt - a.endedAt);
-}
-
-/** One read of `teams/` and the sidecars, shared by the listing and the follower's targeting. */
-interface TeamWalk {
-  sessions: SessionFacts;
-  now: number;
-  teams: TeamSummary[];
-  leadSessions: Map<string, string>;
-  /** `leadSessions` before adoptByCwd: only a sidecar or config.leadSessionId. */
-  drivers: Map<string, string>;
-  needsDiffstat: Map<string, string>;
-  adopted: Set<string>;
-}
-
-export async function walkTeams(
-  teamsRoot: string,
-  sessionsRoot: string,
-  current: string,
-  projectsRoot?: string,
-): Promise<TeamWalk> {
-  let entries: string[] = [];
-  try {
-    entries = await fs.readdir(teamsRoot);
-  } catch {
-    // No teams directory at all is the config-less machine, not an empty
-    // picker: the session rows below are the only thing it has to offer.
-  }
-
-  const sessions = await readSessions(sessionsRoot);
-  // team -> the REAL session driving it, which is also the only place its name
-  // ("team8-ai", whatever `/rename` last wrote) can be read from.
-  const liveTeams = projectsRoot
-    ? await teamsOfLiveSessions(projectsRoot, sessions)
-    : new Map<string, string>();
-  // The folders live sessions started in: the one piece of folder evidence
-  // adoptByCwd accepts, and the only reason to read further into a team whose
-  // config names a dead lead.
-  const liveCwds = new Set(
-    [...sessions.live].map((id) => sessions.cwds.get(id)).filter((c): c is string => Boolean(c)),
-  );
-  const now = Date.now();
-  const teams: TeamSummary[] = [];
-  // Team directory -> the cwd its lead sits in, kept for the cwd pass below.
-  const leadCwds = new Map<string, string>();
-  // Team directory -> the session actually driving it (leadSession below),
-  // for the folder scope: config.leadSessionId is stale once a team is
-  // re-keyed and would attribute the team to the folder it merely started in.
-  const leadSessions = new Map<string, string>();
-  // Team directory -> the tree to diffstat, read only once the listing's scope
-  // has dropped the teams that belong to other folders.
-  const needsDiffstat = new Map<string, string>();
-  for (const name of entries) {
-    const teamDir = path.join(teamsRoot, name);
-    let configMtimeMs: number;
-    try {
-      const st = await fs.stat(path.join(teamDir, 'config.json'));
-      if (!st.isFile()) continue;
-      configMtimeMs = st.mtimeMs;
-    } catch {
-      continue;
-    }
-    const config = await readJsonSafe<TeamConfig>(path.join(teamDir, 'config.json'));
-    if (!config || typeof config.name !== 'string' || !Array.isArray(config.members)) continue;
-
-    // A team whose lead session id is missing is still selectable: its log
-    // history is exactly what paging back means.
-    const leadSessionId = typeof config.leadSessionId === 'string' ? config.leadSessionId : '';
-    // Either answer proves the lead is there: the sidecars say a live session
-    // is driving this team, or config.json's leadSessionId is a real session
-    // that is still running (a team that has never been re-keyed).
-    const leadSession = liveTeams.get(name) ?? leadSessionId;
-    const leadAlive = liveTeams.has(name) || (leadSessionId !== '' && sessions.live.has(leadSessionId));
-    const lead = config.members.find((m) => m.agentId === config.leadAgentId) ?? config.members[0];
-    const leadCwd = lead?.cwd ?? '';
-    // Decided on config.json alone. A team with no live lead and no live
-    // session in its folder is recorded from its config and nothing else —
-    // enough for `teamOfSession` to still match a `/branch` ancestor's team,
-    // and for `autoTeam` and the picker to skip it — before its inboxes, its
-    // lead's transcript or its tree are read. That was most of the walk's
-    // time on a machine with a hundred finished teams.
-    if (!leadAlive && !liveCwds.has(leadCwd)) {
-      leadSessions.set(name, leadSession);
-      teams.push({
-        name,
-        members: config.members.length,
-        createdAt: typeof config.createdAt === 'number' ? config.createdAt : 0,
-        leadSessionId,
-        leadAlive: false,
-        lastActivityAt: configMtimeMs,
-        // For boot discovery only, never a row: recency off the stat already
-        // taken lets `autoTeam` pick a just-written team before its lead's
-        // sidecar exists. `listLive` filters on `leadAlive`, which stays false.
-        live: now - configMtimeMs < IDLE_GRACE_MS,
-        current: false,
-        state: 'done',
-      });
-      continue;
-    }
-
-    const lastActivityAt = await lastActivityOf(teamDir, configMtimeMs);
-    leadCwds.set(name, leadCwd);
-    leadSessions.set(name, leadSession);
-    // Where the lead's files actually are: the sidecar cwd is the started-in
-    // directory and a re-keyed team's members[] can name another one, so both
-    // are only hints. `leadSession` must be non-empty — `sessionProjectDir`
-    // with `''` resolves to the slug dir itself.
-    const leadDir =
-      projectsRoot && leadSession
-        ? await sessionProjectDir(projectsRoot, leadSession, sessions.cwds.get(leadSession) ?? lead?.cwd)
-        : null;
-    const workflow = await workflowOf(leadDir, now);
-    const subagents = await subagentCountOf(leadDir);
-    // A folder candidate adoption passes over below keeps `done`; adoptByCwd
-    // rewrites the one it takes.
-    const state: TeamSummary['state'] = !leadAlive ? 'done' : sessions.busy.has(leadSession) ? 'live' : 'idle';
-    needsDiffstat.set(name, leadCwd);
-    const leadTranscript = leadDir ? await transcriptMeta(`${leadDir}.jsonl`) : {};
-    teams.push({
-      // The DIRECTORY name, not config.name: the ingest gates its own team's
-      // config.json on the directory, so a mismatch would make the team
-      // unselectable in practice.
-      name,
-      members: config.members.length,
-      createdAt: typeof config.createdAt === 'number' ? config.createdAt : 0,
-      leadSessionId,
-      leadAlive,
-      lastActivityAt,
-      live: leadAlive || now - lastActivityAt < IDLE_GRACE_MS,
-      current: false,
-      branch: leadTranscript.branch ?? (await branchOf(lead?.cwd)),
-      // Named after the session actually driving the team. Keyed on
-      // config.leadSessionId this was blank for every re-keyed team — the live
-      // one showed no name while a four-hour-dead one showed its own.
-      goal: sessions.names.get(leadSession) ?? leadTranscript.title,
-      state,
-      // Where the lead last worked — never members[].cwd, which a re-keyed
-      // team leaves naming the folder its stale lead joined from.
-      ...(leadTranscript.lastCwd ? { folder: leadTranscript.lastCwd } : {}),
-      ...(leadTranscript.mode ? { mode: leadTranscript.mode } : {}),
-      ...(workflow ? { workflow } : {}),
-      ...(subagents > 0 ? { subagents } : {}),
-    });
-  }
-
-  // Runs first: a session it hands a team to is represented by that team's row
-  // and must not also appear in a listing as a bare session.
-  const drivers = new Map(leadSessions);
-  const adopted = adoptByCwd(teams, leadCwds, leadSessions, sessions, now);
-  // After adoption, against every identity the session on screen can carry:
-  // `/s/<uuid>` hands over a session id, and the only row for a session that
-  // drives a team is the team's, named by its directory. The `''` guard is
-  // load-bearing — at boot with neither `--team` nor `--session` it would
-  // otherwise match every team whose leadSessionId was coerced to `''` above.
-  for (const t of teams) {
-    t.current =
-      current !== '' &&
-      (t.name === current || t.leadSessionId === current || drivers.get(t.name) === current);
-  }
-  return { sessions, now, teams, leadSessions, drivers, needsDiffstat, adopted };
-}
-
-/**
- * Links a team to the live session driving it by the directory they share.
- *
- * The sidecar route can only answer once a TEAMMATE has spawned, because a
- * sidecar is a teammate's own file. A session that has just started — the lead
- * alone, no teammates yet — therefore had no name and no proof of life: the
- * picker offered `session-e9044edd · 1 agent · idle` for a session that was
- * running at that moment, and the row said nothing a person could recognise.
- *
- * Evidence, not derivation: members[] records each member's cwd, and the
- * session records its own. Two guards keep it honest — a cwd running more than
- * one live session is ambiguous and is skipped rather than guessed at, and only
- * the most recently active team in a directory is claimed, so yesterday's
- * leftover team in the same repo is not resurrected as live.
- */
-function adoptByCwd(
-  teams: TeamSummary[],
-  leadCwds: Map<string, string>,
-  leadSessions: Map<string, string>,
-  sessions: SessionFacts,
-  now: number,
-): Set<string> {
-  const adopted = new Set<string>();
-  const byCwd = new Map<string, string>();
-  const ambiguous = new Set<string>();
-  for (const sessionId of sessions.live) {
-    const cwd = sessions.cwds.get(sessionId);
-    if (!cwd) continue;
-    if (byCwd.has(cwd)) ambiguous.add(cwd);
-    else byCwd.set(cwd, sessionId);
-  }
-  for (const cwd of ambiguous) byCwd.delete(cwd);
-  if (byCwd.size === 0) return adopted;
-
-  const claimed = new Set(teams.filter((t) => t.leadAlive).map((t) => t.name));
-  // A session already driving a team is represented by that team's row. A
-  // resume leaves a fresh lead-only directory in its folder, and adopting it
-  // too listed the same session twice.
-  const driving = new Set([...claimed].map((name) => leadSessions.get(name)));
-  for (const [cwd, sessionId] of byCwd) {
-    if (driving.has(sessionId)) continue;
-    const best = teams
-      .filter(
-        (t) =>
-          !claimed.has(t.name) &&
-          leadCwds.get(t.name) === cwd &&
-          // Bounded, and this bound is the whole point. Sharing a working
-          // directory is weak evidence — two sessions open on the same repo is
-          // ordinary — so without it a live session with no team of its own
-          // adopts the most recent LEFTOVER team in that directory and reports
-          // it as live. Observed: a session adopting a team last touched 26
-          // hours earlier, which then showed as `1 agent live` in the picker.
-          // A session genuinely driving a re-keyed team is writing to it, so
-          // requiring recent movement keeps the `/branch` case and drops the
-          // corpses.
-          now - t.lastActivityAt < IDLE_GRACE_MS,
-      )
-      .sort((a, b) => b.lastActivityAt - a.lastActivityAt)[0];
-    if (!best) continue;
-    claimed.add(best.name);
-    adopted.add(sessionId);
-    leadSessions.set(best.name, sessionId);
-    best.leadAlive = true;
-    best.live = true;
-    best.state = 'live';
-    // The running session's own name wins over a title read from the stale
-    // lead's transcript.
-    best.goal = sessions.names.get(sessionId) ?? best.goal;
-  }
-  return adopted;
-}
-
 /**
  * A store wrapper that only writes while its generation is the current one.
  *
@@ -1274,13 +161,44 @@ export function fencedSink(live: Store, generation: number, current: () => numbe
   };
 }
 
+interface ModeFacts { observedMode?: SessionMode; plannedMode?: DecidedMode }
+
 /**
- * The rows with `current` on the one a frame is about: the session itself, or
- * the team it drives, whose re-keyed config can name another lead. Decided as
- * the frame is built, because the listing's own flag is as old as its last tick.
+ * The mode and plan of the session a frame is about, with the same two written
+ * on its own row, so the header and the picker cannot differ. Its events arrive
+ * before the next listing reads its files, and after a restart the files know
+ * more than the log, so the highest mode any of them shows is the answer, and
+ * none while nothing has been read yet.
+ * `facts` are read off `session` itself, which has no row once it has ended. A
+ * fork of a live lead has a row flagged beside that lead's; only `session`'s is
+ * this frame's. A re-keyed team's lead id has no row, so the row of `team`, the
+ * team on the frame, stands in.
  */
-const markCurrent = (rows: SessionRow[], session: string, team: string): SessionRow[] =>
-  rows.map((r) => ({ ...r, current: r.id === session || (team !== '' && r.team === team) }));
+function modesOnFrame(
+  state: TeamState,
+  runs: readonly WorkflowRun[],
+  rows: SessionRow[] | undefined,
+  session: string | undefined,
+  team: string | undefined,
+  facts: ModeFacts,
+): Pick<TeamState, 'observedMode' | 'plannedMode' | 'sessions'> {
+  const row = rows?.find((r) => r.current && r.id === session) ?? (team ? rows?.find((r) => r.current && r.team === team) : undefined);
+  const plannedMode = row?.plannedMode ?? facts.plannedMode;
+  const known = row || facts.observedMode || state.agents.length > 0 || runs.length > 0;
+  if (!known) return { plannedMode, ...(rows ? { sessions: rows } : {}) };
+  const shown = observedModeOf({
+    members: state.agents.length,
+    teammates: 0,
+    workflow: runs.length > 0,
+    subagents: Object.values(state.subagents ?? {}).filter((list) => list.length > 0).length,
+  });
+  const observedMode = higherMode(higherMode(shown, row?.observedMode), facts.observedMode);
+  return {
+    observedMode,
+    plannedMode,
+    ...(rows ? { sessions: rows.map((r) => (r === row ? { ...r, observedMode, plannedMode } : r)) } : {}),
+  };
+}
 
 export async function main(argv: string[]): Promise<number> {
   const cli = parseArgs(argv);
@@ -1332,6 +250,8 @@ export async function main(argv: string[]): Promise<number> {
   const sessionsRoot = path.join(cli.claudeHome, 'sessions');
   const projectsRoot = path.join(cli.claudeHome, 'projects');
   setTeamsRoot(teamsRoot);
+  const claude = createClaudeHarness({ teams: teamsRoot, sessions: sessionsRoot, projects: projectsRoot });
+  const registry = createRegistry([claude]);
 
   const discovered = await discoverTeam(teamsRoot, sessionsRoot, cli.team, { session: cli.session, projectsRoot });
   // --team can name a team whose config.json has not been written yet (the
@@ -1391,6 +311,9 @@ export async function main(argv: string[]): Promise<number> {
     // not the log (see hooks.ts): the ones for the session on screen join its
     // cards, and every one marks its picker row.
     const foreign = permits.list().filter((p) => p.session !== undefined);
+    const rows = liveRows
+      ? markCurrent(liveRows, currentSession, currentTeam).map((r) => (foreign.some((p) => p.session === r.id) ? { ...r, needsYou: true as const } : r))
+      : undefined;
     return {
       ...team,
       needsYou: [...team.needsYou, ...foreign.flatMap((p) => (p.session === leadSessionId && p.card ? [p.card] : []))],
@@ -1401,11 +324,10 @@ export async function main(argv: string[]): Promise<number> {
       // A session with no team config projects '' here; the picker needs the id
       // to name and mark the session on screen.
       leadSessionId: team.leadSessionId || (leadSessionId ?? ''),
+      ...(leadSessionId ? { harness: parseSessionKey(leadSessionId).harness } : {}),
+      harnesses: registry.infos,
       mode: modeOf(team.agents.length, workflows),
-      decidedMode: leadFacts.mode,
-      ...(liveRows
-        ? { sessions: markCurrent(liveRows, currentSession, currentTeam).map((r) => (foreign.some((p) => p.session === r.id) ? { ...r, needsYou: true as const } : r)) }
-        : {}),
+      ...modesOnFrame(team, workflows, rows, currentSession || leadSessionId, currentTeam, leadFacts),
       switching,
       leadReachable: leadSessionId !== undefined && outbox.reachable(leadSessionId),
       watching,
@@ -1493,24 +415,29 @@ export async function main(argv: string[]): Promise<number> {
   await ingest.sweep();
 
   /**
-   * Session name and branch read off disk for the CURRENT team, refreshed by
+   * Session name, branch, mode and plan read off disk for the CURRENT team, refreshed by
    * the follower. A floor under the `statusline` hook, which is optional.
    */
-  let leadFacts: { sessionName?: string; branch?: string; mode?: DecidedMode } = {};
+  let leadFacts: { sessionName?: string; branch?: string } & ModeFacts = {};
 
   /**
    * The same facts a picker row carries, read off the session's own transcript
    * and sidecar — for a target `followRealTeam`'s listing has no row for,
-   * because its process is not running.
+   * because its process is not running. `members` is its team's roster.
    */
-  const leadFactsOf = async (id: string | undefined): Promise<typeof leadFacts> => {
-    if (!id) return {};
-    const sessions = await readSessions(sessionsRoot);
-    const dir = await sessionProjectDir(projectsRoot, id, sessions.cwds.get(id));
+  const leadFactsOf = async (id: string | undefined, members = 1, read?: SessionFacts): Promise<typeof leadFacts> => {
+    if (!id && members < 2) return {};
+    const sessions = read ?? (await readSessions(sessionsRoot));
+    const dir = id ? await sessionProjectDir(projectsRoot, id, sessions.cwds.get(id)) : null;
     const meta: { title?: string; branch?: string; mode?: DecidedMode } = dir
       ? await transcriptMeta(`${dir}.jsonl`)
       : {};
-    return { sessionName: sessions.names.get(id) ?? meta.title, branch: meta.branch, mode: meta.mode };
+    return {
+      sessionName: sessions.names.get(id ?? '') ?? meta.title,
+      branch: meta.branch,
+      plannedMode: meta.mode,
+      ...(dir || members >= 2 ? { observedMode: (await modeOfSession(dir, members)).observedMode } : {}),
+    };
   };
 
   /**
@@ -1521,12 +448,23 @@ export async function main(argv: string[]): Promise<number> {
    * down once no tab has read it for a while. The session's per-target log
    * belongs to the console on screen, hence the scratch store.
    */
-  interface Secondary { hub: StreamHub; close(): void }
+  interface Secondary {
+    hub: StreamHub;
+    /** Reads its session's facts again, then publishes. `read` is the caller's own read of the sessions. */
+    refresh(read?: SessionFacts): Promise<void>;
+    close(): void;
+  }
   const secondaries = new Map<string, Promise<Secondary | null>>();
   const openSecondary = async (sessionId: string): Promise<Secondary | null> => {
     const walk = await walkTeams(teamsRoot, sessionsRoot, sessionId, projectsRoot);
     const team = teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, sessionId));
     if (!team && !(await sessionProjectDir(projectsRoot, sessionId, walk.sessions.cwds.get(sessionId)))) return null;
+    // Who the frames are about: a fork of a lead shows that lead's team. An
+    // ended driver of a re-keyed team is known only by the id the tab asked for.
+    const driver = team ? walk.drivers.get(team.name) : undefined;
+    const about = driver && (await sessionProjectDir(projectsRoot, driver, walk.sessions.cwds.get(driver))) ? driver : sessionId;
+    // An ended session has no row to read these from.
+    let ownFacts = await leadFactsOf(about);
     const own = openStore(cli.dbPath, '');
     const snapshot = (): TeamState => {
       const events = own.replay();
@@ -1535,6 +473,8 @@ export async function main(argv: string[]): Promise<number> {
       return {
         ...state,
         leadSessionId: state.leadSessionId || (team?.leadSessionId || sessionId),
+        harness: parseSessionKey(sessionId).harness,
+        harnesses: registry.infos,
         mode: modeOf(state.agents.length, workflows),
         workflows,
         build,
@@ -1542,9 +482,7 @@ export async function main(argv: string[]): Promise<number> {
         // marks its picker row from these.
         watching: { kind: 'session', id: sessionId },
         leadReachable: false,
-        ...(liveRows
-          ? { sessions: markCurrent(liveRows, sessionId, team?.name ?? '') }
-          : {}),
+        ...modesOnFrame(state, workflows, liveRows && markCurrent(liveRows, sessionId, team?.name ?? ''), about, team?.name, ownFacts),
       };
     };
     const secHub = createStream(snapshot);
@@ -1568,6 +506,14 @@ export async function main(argv: string[]): Promise<number> {
     await secIngest.sweep();
     return {
       hub: secHub,
+      async refresh(read) {
+        try {
+          ownFacts = await leadFactsOf(about, 1, read);
+        } catch (err) {
+          logError(`read ${about}`, err);
+        }
+        secHub.publish();
+      },
       close() {
         secIngest.close();
         secHub.close();
@@ -1688,7 +634,7 @@ export async function main(argv: string[]): Promise<number> {
    * ingest: its mtime marks alone would make the new team's config.json look
    * already-seen, and the sweep would skip it forever.
    */
-  const retarget = async (team: string, lead: string, asked?: string, tab?: string): Promise<void> => {
+  const retarget = async (team: string, lead: string, facts: typeof leadFacts, asked?: string, tab?: string): Promise<void> => {
     // Tells the picker a switch is loading, so it shuts instead of offering a
     // pick the select route would refuse.
     hub.publish();
@@ -1698,11 +644,10 @@ export async function main(argv: string[]): Promise<number> {
     leadSessionId = lead;
     currentTeam = team;
     currentSession = '';
-    // Dropped, not left to the follower's next tick: these are the OLD team's
-    // name and branch, and holding them for even one interval would show the
-    // session you just left in the header of the one you switched to. Cleared
-    // here so the worst case is a blank field for a moment, not a wrong one.
-    leadFacts = {};
+    // With the rest of the target, not at the follower's next tick: until then
+    // the header would show the session you just left, or a mode worked out
+    // from a log that has not been read in yet.
+    leadFacts = facts;
     ingest = startIngest(gen, team, lead, carryByTarget.get(team));
     // Answering before the sweep lands would return a console with no team name
     // — which is also what http.ts's team() reads, so a control request racing
@@ -1720,6 +665,11 @@ export async function main(argv: string[]): Promise<number> {
     return teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, session))?.name === team;
   };
 
+  /** Picking the team on screen again is answered at once, so it can land while a switch away is still reading. */
+  const overtaken = (target: string): SelectTeamOutcome => ({
+    ok: false, reason: 'busy', message: `another pick came in before the switch to ${target}`,
+  });
+
   const selectTeam = async (team: string): Promise<SelectTeamOutcome> => {
     // A rebuild for nothing is visible, not just wasteful: a fresh ingest has no
     // config until its sweep lands, so the console would blink empty.
@@ -1735,6 +685,7 @@ export async function main(argv: string[]): Promise<number> {
       return { ok: false, reason: 'busy', message: `a team switch is already running — retry ${team}` };
     }
     switching = true;
+    const before = watching;
     try {
       let exists = false;
       try {
@@ -1754,7 +705,10 @@ export async function main(argv: string[]): Promise<number> {
         };
       }
       const lead = typeof config.leadSessionId === 'string' ? config.leadSessionId : '';
-      await retarget(team, lead, (await formedBy(team, lead, currentSession)) ? currentSession : undefined);
+      const asked = (await formedBy(team, lead, currentSession)) ? currentSession : undefined;
+      const facts = await factsOf({ team, lead, members: config.members.length });
+      if (watching !== before) return overtaken(team);
+      await retarget(team, lead, facts, asked);
       watch({ kind: 'team', name: team });
       return { ok: true, changed: true };
     } finally {
@@ -1773,7 +727,7 @@ export async function main(argv: string[]): Promise<number> {
    * already gets. `currentTeam` stays empty — there is no team to highlight in
    * the picker.
    */
-  const retargetSession = async (sessionId: string, tab?: string): Promise<void> => {
+  const retargetSession = async (sessionId: string, facts: typeof leadFacts, tab?: string): Promise<void> => {
     hub.publish();
     const gen = ++generation;
     leaveTarget();
@@ -1781,17 +735,27 @@ export async function main(argv: string[]): Promise<number> {
     leadSessionId = sessionId;
     currentTeam = '';
     currentSession = sessionId;
-    leadFacts = {};
+    leadFacts = facts;
     ingest = startIngest(gen, undefined, sessionId, carryByTarget.get(sessionId));
     await ingest.sweep();
-    // Not left to the follower's next tick: the header would name the session
-    // by its id for up to FOLLOW_INTERVAL_MS after every switch.
-    leadFacts = await leadFactsOf(sessionId);
     await rehome(sessionId, sessionId, tab);
     hub.publish();
   };
 
-  type Target = { team: string; lead: string } | { session: string };
+  type Target = { team: string; lead: string; members: number } | { session: string };
+
+  /**
+   * Read before a switch starts, so it can put them on the frame together with
+   * the target. A target whose transcript cannot be read still opens.
+   */
+  const factsOf = async (target: Target, read?: SessionFacts): Promise<typeof leadFacts> => {
+    try {
+      return 'team' in target ? await leadFactsOf(target.lead, target.members, read) : await leadFactsOf(target.session, 1, read);
+    } catch (err) {
+      logError('read the target of a switch', err);
+      return {};
+    }
+  };
 
   /** Where the watch says the console should be; undefined means stay put. */
   const targetOf = async (walk: TeamWalk): Promise<Target | undefined> => {
@@ -1799,18 +763,18 @@ export async function main(argv: string[]): Promise<number> {
     if (watching.kind === 'session') {
       const id = watching.id;
       const team = teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, id));
-      return team ? { team: team.name, lead: team.leadSessionId || id } : { session: id };
+      return team ? { team: team.name, lead: team.leadSessionId || id, members: team.members } : { session: id };
     }
     if (walk.teams.some((t) => t.name === currentTeam && t.members >= 2 && t.live)) return undefined;
     const team = autoTeam(walk.teams);
-    return team ? { team: team.name, lead: team.leadSessionId } : undefined;
+    return team ? { team: team.name, lead: team.leadSessionId, members: team.members } : undefined;
   };
 
   const shows = (target: Target): boolean =>
     'team' in target ? target.team === currentTeam : currentTeam === '' && target.session === currentSession;
 
-  const moveTo = (target: Target, asked?: string, tab?: string): Promise<void> =>
-    'team' in target ? retarget(target.team, target.lead, asked, tab) : retargetSession(target.session, tab);
+  const moveTo = (target: Target, facts: typeof leadFacts, asked?: string, tab?: string): Promise<void> =>
+    'team' in target ? retarget(target.team, target.lead, facts, asked, tab) : retargetSession(target.session, facts, tab);
 
   const selectSession = async (sessionId: string, tab?: string): Promise<SelectTeamOutcome> => {
     if (switching) {
@@ -1821,21 +785,26 @@ export async function main(argv: string[]): Promise<number> {
       };
     }
     switching = true;
+    const before = watching;
     try {
       const walk = await walkTeams(teamsRoot, sessionsRoot, sessionId, projectsRoot);
       const team = teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, sessionId));
       if (!team && !(await sessionProjectDir(projectsRoot, sessionId, walk.sessions.cwds.get(sessionId)))) {
         return { ok: false, reason: 'missing', message: `no session ${sessionId}` };
       }
+      const target: Target = team
+        ? { team: team.name, lead: team.leadSessionId || sessionId, members: team.members }
+        : { session: sessionId };
+      const facts = shows(target) ? {} : await factsOf(target, walk.sessions);
+      if (watching !== before) return overtaken(sessionId);
       watch({ kind: 'session', id: sessionId });
-      const target: Target = team ? { team: team.name, lead: team.leadSessionId || sessionId } : { session: sessionId };
       // Rebuilding what is already on screen would blank it for a whole sweep,
       // but the tab that asked may still be reading another session.
       if (shows(target)) {
         if (tab) await claimTab(tab, sessionId);
         return { ok: true, changed: false };
       }
-      await moveTo(target, sessionId, tab);
+      await moveTo(target, facts, sessionId, tab);
       return { ok: true, changed: true };
     } finally {
       switching = false;
@@ -1877,12 +846,10 @@ export async function main(argv: string[]): Promise<number> {
       // runs console-restart.sh, which would bring this console straight back.
       onSessionEnd: (sid) =>
         setTimeout(() => {
-          void readSessions(sessionsRoot)
-            .then((facts) => {
-              // The ending session's own pid still answers while its hooks run.
-              facts.live.delete(sid);
-              if (facts.live.size === 0) return stopIdle();
-            })
+          // The ending session's own pid still answers while its hooks run.
+          void registry
+            .running(sid)
+            .then(({ running, complete }) => (complete && running === 0 ? stopIdle() : undefined))
             .catch((err: unknown) => logError('session end', err));
         }, 250),
     }),
@@ -1906,7 +873,7 @@ export async function main(argv: string[]): Promise<number> {
     },
     selectTeam,
     selectSession,
-    listPast: () => listPast(projectsRoot, sessionsRoot),
+    listPast: () => registry.listPast(),
     streamFor,
     generateBrief: async (sessionId: string) => {
       const state = publish();
@@ -1937,7 +904,8 @@ export async function main(argv: string[]): Promise<number> {
     // though it also resets `switching` back to false before we resume — the
     // same bug `onTeam`'s `gen !== generation` check guards against.
     const gen = generation;
-    const { rows, walk } = await listLive(teamsRoot, sessionsRoot, projectsRoot, currentTeam || currentSession);
+    const { rows, running, complete } = await registry.listLive(currentTeam || currentSession);
+    const walk = claude.lastWalk();
     // `claude plugin update` can land a newer build while this one serves.
     build = withInstalled(build, await installedVersion(cli.claudeHome));
 
@@ -1950,18 +918,21 @@ export async function main(argv: string[]): Promise<number> {
     // its facts come off its own transcript.
     const mine = rows.find((r) => r.current);
     const facts = mine
-      ? { sessionName: mine.title, branch: mine.branch, mode: mine.mode }
+      ? { sessionName: mine.title, branch: mine.branch, observedMode: mine.observedMode, plannedMode: mine.plannedMode }
       : await leadFactsOf(currentTeam ? leadSessionId : currentSession);
     // A switch that landed while the reads above awaited has set its own facts;
     // these are the previous target's, and the rows' `current` flags with them.
     if (gen !== generation) return;
+    // A session with no row, headless or ended, can still learn something.
+    const learned = JSON.stringify(facts) !== JSON.stringify(leadFacts);
     leadFacts = facts;
 
     // With no Claude session running there is nothing to observe, and the
     // console would otherwise sit on whatever it last showed — a dead session
     // over an empty picker. Recorded as `auto` first, so the hook that brings
     // it back for the next session does not reopen the one that is gone.
-    idleTicks = walk.sessions.live.size === 0 ? idleTicks + 1 : 0;
+    // An adapter that failed says nothing about whether a session is running.
+    idleTicks = running > 0 ? 0 : complete ? idleTicks + 1 : idleTicks;
     if (idleTicks >= IDLE_EXIT_TICKS) {
       await stopIdle();
       return;
@@ -1971,19 +942,23 @@ export async function main(argv: string[]): Promise<number> {
       liveRows = rows;
       liveRowsJson = json;
       hub.publish();
-      // The read-only tabs draw the same rows.
-      for (const pending of secondaries.values()) void pending.then((sec) => sec?.hub.publish(), () => {});
+      // The read-only tabs draw the same rows, and one of them may have lost its own.
+      for (const pending of secondaries.values()) void pending.then((sec) => sec?.refresh(walk?.sessions), () => {});
+    } else if (learned) {
+      hub.publish();
     }
 
     // A select can claim `switching` and move the watch while the reads above
     // await, before its retarget bumps `generation`; moving now would race it.
     const asked = watching;
-    const target = await targetOf(walk);
-    if (switching || gen !== generation || watching !== asked || !target || shows(target)) return;
+    const target = walk ? await targetOf(walk) : undefined;
+    if (!target || shows(target)) return;
+    const found = await factsOf(target, walk?.sessions);
+    if (switching || gen !== generation || watching !== asked || shows(target)) return;
     switching = true;
     try {
       logInfo(`following ${'team' in target ? target.team : target.session}`);
-      await moveTo(target, asked.kind === 'session' ? asked.id : undefined);
+      await moveTo(target, found, asked.kind === 'session' ? asked.id : undefined);
     } catch (err) {
       logError('follow', err);
     } finally {
