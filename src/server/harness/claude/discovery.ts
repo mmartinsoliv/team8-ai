@@ -8,7 +8,7 @@ import { autoTeam, teamOfSession } from '../../watch';
 import { readJsonSafe } from '../../watch/jsonfile';
 import type { PastSession, SessionRow, TeamSummary } from '../../../shared/domain';
 import type { TeamConfig } from '../../../shared/roster';
-import { higherMode, observedModeOf, type SessionMode } from '../../../shared/session-mode';
+import { observedModeOf, type SessionMode } from '../../../shared/session-mode';
 import { agentFilesOf, ranWorkflow } from './agent-files';
 import { transcriptMeta } from './transcript-meta';
 
@@ -512,15 +512,15 @@ export async function modeOfSession(
 /**
  * An adopted team as the session driving it makes it. The config names another
  * lead, so the walk read that one's folder; what this session did, and what it
- * planned, is in its own.
+ * planned, is in its own. Nothing of the other lead's is kept: adoption lapses,
+ * and the row would lose again what was never this session's.
  */
-async function seenFrom(team: TeamSummary, sessionDir: string | null): Promise<TeamSummary> {
-  const own = await modeOfSession(sessionDir, team.members);
+async function seenFrom(team: TeamSummary, sessionDir: string | null, now: number): Promise<TeamSummary> {
   return {
     ...team,
-    observedMode: higherMode(own.observedMode, team.observedMode),
+    ...(await modeOfSession(sessionDir, team.members)),
     plannedMode: sessionDir ? (await transcriptMeta(`${sessionDir}.jsonl`)).mode : undefined,
-    subagents: own.subagents || team.subagents,
+    workflow: await workflowOf(sessionDir, now),
   };
 }
 
@@ -578,7 +578,7 @@ export async function listLive(
     const driver = leadSessions.get(team.name) ?? team.leadSessionId;
     const folder = team.folder ?? sessions.cwds.get(driver) ?? walk.needsDiffstat.get(team.name) ?? '';
     const seen = adopted.has(driver)
-      ? await seenFrom(team, await sessionProjectDir(projectsRoot, driver, sessions.cwds.get(driver)))
+      ? await seenFrom(team, await sessionProjectDir(projectsRoot, driver, sessions.cwds.get(driver)), now)
       : team;
     rows.push(
       toSessionRow(seen, driver, {

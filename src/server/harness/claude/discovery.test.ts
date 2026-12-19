@@ -639,6 +639,23 @@ describe('listLive', () => {
     expect((await listLive(teams, sessions, projects, '')).rows[0].plannedMode).toBe('workflow');
   });
 
+  it('takes nothing the other lead ran for the work of the session that adopted its team', async () => {
+    await writeTeamDir(dir, 'session-bbbbbbbb', { leadSessionId: B, members: 1, cwd: APP });
+    await writeTranscript(dir, APP, B, [user()]);
+    await writeSidecar(dir, process.pid, A, { cwd: APP });
+    await writeTranscript(dir, APP, A, [user()]);
+    const run = path.join(dir, 'projects', APP.replace(/[^a-zA-Z0-9]/g, '-'), B, 'subagents', 'workflows', 'wf_abc123');
+    await fs.mkdir(run, { recursive: true });
+    await fs.writeFile(path.join(run, 'journal.jsonl'), '{"type":"started","agentId":"a1"}\n');
+    await fs.writeFile(path.join(run, '..', '..', 'agent-a1111222233334444.jsonl'), '');
+    const [teams, sessions, projects] = roots();
+    const { rows } = await listLive(teams, sessions, projects, '');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: A, team: 'session-bbbbbbbb', observedMode: 'solo' });
+    expect(rows[0]).not.toHaveProperty('subagents');
+    expect(rows[0]).not.toHaveProperty('workflow');
+  });
+
   it('lists nothing on a machine with no sessions directory', async () => {
     const [teams, sessions, projects] = roots();
     expect((await listLive(teams, sessions, projects, '')).rows).toEqual([]);

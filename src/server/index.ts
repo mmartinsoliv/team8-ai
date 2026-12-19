@@ -24,7 +24,7 @@ import { runMeasure } from './measure/cli';
 import type { TeamConfig } from '../shared/roster';
 import {
   discoverTeam, forkChainOf, modeOfSession, readSessions, sessionProjectDir, walkTeams, workflowScriptOf,
-  type TeamWalk,
+  type SessionFacts, type TeamWalk,
 } from './harness/claude/discovery';
 import { createClaudeHarness } from './harness/claude';
 import { transcriptMeta } from './harness/claude/transcript-meta';
@@ -167,16 +167,23 @@ interface ModeFacts { observedMode?: SessionMode; plannedMode?: DecidedMode }
  * The mode and plan of the session a frame is about, with the same two written
  * on its own row, so the header and the picker cannot differ. Its events arrive
  * before the next listing reads its files, and after a restart the files know
- * more than the log, so the highest mode any of them shows is the answer.
- * `facts` are read off the session itself, which has no row once it has ended.
+ * more than the log, so the highest mode any of them shows is the answer, and
+ * none while nothing has been read yet.
+ * `facts` are read off `session` itself, which has no row once it has ended. A
+ * fork of a live lead has a row flagged beside that lead's; only `session`'s is
+ * this frame's. A re-keyed team's lead id has no row, so its team's stands in.
  */
 function modesOnFrame(
   state: TeamState,
   runs: readonly WorkflowRun[],
   rows: SessionRow[] | undefined,
+  session: string | undefined,
   facts: ModeFacts,
 ): Pick<TeamState, 'observedMode' | 'plannedMode' | 'sessions'> {
-  const row = rows?.find((r) => r.current);
+  const row = rows?.find((r) => r.current && r.id === session) ?? rows?.find((r) => r.current);
+  const plannedMode = row?.plannedMode ?? facts.plannedMode;
+  const known = row || facts.observedMode || state.agents.length > 0 || runs.length > 0;
+  if (!known) return { plannedMode, ...(rows ? { sessions: rows } : {}) };
   const shown = observedModeOf({
     members: state.agents.length,
     teammates: 0,
@@ -184,11 +191,10 @@ function modesOnFrame(
     subagents: Object.values(state.subagents ?? {}).filter((list) => list.length > 0).length,
   });
   const observedMode = higherMode(higherMode(shown, row?.observedMode), facts.observedMode);
-  const plannedMode = row?.plannedMode ?? facts.plannedMode;
   return {
     observedMode,
     plannedMode,
-    ...(rows ? { sessions: rows.map((r) => (r.current ? { ...r, observedMode, plannedMode } : r)) } : {}),
+    ...(rows ? { sessions: rows.map((r) => (r === row ? { ...r, observedMode, plannedMode } : r)) } : {}),
   };
 }
 
@@ -306,7 +312,6 @@ export async function main(argv: string[]): Promise<number> {
     const rows = liveRows
       ? markCurrent(liveRows, currentSession, currentTeam).map((r) => (foreign.some((p) => p.session === r.id) ? { ...r, needsYou: true as const } : r))
       : undefined;
-    const onScreen = Boolean(leadSessionId) || team.agents.length > 0;
     return {
       ...team,
       needsYou: [...team.needsYou, ...foreign.flatMap((p) => (p.session === leadSessionId && p.card ? [p.card] : []))],
@@ -320,7 +325,7 @@ export async function main(argv: string[]): Promise<number> {
       ...(leadSessionId ? { harness: parseSessionKey(leadSessionId).harness } : {}),
       harnesses: registry.infos,
       mode: modeOf(team.agents.length, workflows),
-      ...(onScreen ? modesOnFrame(team, workflows, rows, leadFacts) : rows ? { sessions: rows } : {}),
+      ...modesOnFrame(team, workflows, rows, currentSession || leadSessionId, leadFacts),
       switching,
       leadReachable: leadSessionId !== undefined && outbox.reachable(leadSessionId),
       watching,
@@ -416,20 +421,20 @@ export async function main(argv: string[]): Promise<number> {
   /**
    * The same facts a picker row carries, read off the session's own transcript
    * and sidecar — for a target `followRealTeam`'s listing has no row for,
-   * because its process is not running.
+   * because its process is not running. `members` is its team's roster.
    */
-  const leadFactsOf = async (id: string | undefined): Promise<typeof leadFacts> => {
-    if (!id) return {};
-    const sessions = await readSessions(sessionsRoot);
-    const dir = await sessionProjectDir(projectsRoot, id, sessions.cwds.get(id));
+  const leadFactsOf = async (id: string | undefined, members = 1, read?: SessionFacts): Promise<typeof leadFacts> => {
+    if (!id && members < 2) return {};
+    const sessions = read ?? (await readSessions(sessionsRoot));
+    const dir = id ? await sessionProjectDir(projectsRoot, id, sessions.cwds.get(id)) : null;
     const meta: { title?: string; branch?: string; mode?: DecidedMode } = dir
       ? await transcriptMeta(`${dir}.jsonl`)
       : {};
     return {
-      sessionName: sessions.names.get(id) ?? meta.title,
+      sessionName: sessions.names.get(id ?? '') ?? meta.title,
       branch: meta.branch,
       plannedMode: meta.mode,
-      ...(dir ? { observedMode: (await modeOfSession(dir)).observedMode } : {}),
+      ...(dir || members >= 2 ? { observedMode: (await modeOfSession(dir, members)).observedMode } : {}),
     };
   };
 
@@ -441,14 +446,23 @@ export async function main(argv: string[]): Promise<number> {
    * down once no tab has read it for a while. The session's per-target log
    * belongs to the console on screen, hence the scratch store.
    */
-  interface Secondary { hub: StreamHub; close(): void }
+  interface Secondary {
+    hub: StreamHub;
+    /** Reads its session's facts again, then publishes. */
+    refresh(): Promise<void>;
+    close(): void;
+  }
   const secondaries = new Map<string, Promise<Secondary | null>>();
   const openSecondary = async (sessionId: string): Promise<Secondary | null> => {
     const walk = await walkTeams(teamsRoot, sessionsRoot, sessionId, projectsRoot);
     const team = teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, sessionId));
     if (!team && !(await sessionProjectDir(projectsRoot, sessionId, walk.sessions.cwds.get(sessionId)))) return null;
+    // Who the frames are about: a fork of a lead shows that lead's team. An
+    // ended driver of a re-keyed team is known only by the id the tab asked for.
+    const driver = team ? walk.drivers.get(team.name) : undefined;
+    const about = driver && (await sessionProjectDir(projectsRoot, driver, walk.sessions.cwds.get(driver))) ? driver : sessionId;
     // An ended session has no row to read these from.
-    const ownFacts = await leadFactsOf(sessionId);
+    let ownFacts = await leadFactsOf(about);
     const own = openStore(cli.dbPath, '');
     const snapshot = (): TeamState => {
       const events = own.replay();
@@ -466,7 +480,7 @@ export async function main(argv: string[]): Promise<number> {
         // marks its picker row from these.
         watching: { kind: 'session', id: sessionId },
         leadReachable: false,
-        ...modesOnFrame(state, workflows, liveRows && markCurrent(liveRows, sessionId, team?.name ?? ''), ownFacts),
+        ...modesOnFrame(state, workflows, liveRows && markCurrent(liveRows, sessionId, team?.name ?? ''), about, ownFacts),
       };
     };
     const secHub = createStream(snapshot);
@@ -490,6 +504,14 @@ export async function main(argv: string[]): Promise<number> {
     await secIngest.sweep();
     return {
       hub: secHub,
+      async refresh() {
+        try {
+          ownFacts = await leadFactsOf(about);
+        } catch (err) {
+          logError(`read ${about}`, err);
+        }
+        secHub.publish();
+      },
       close() {
         secIngest.close();
         secHub.close();
@@ -610,7 +632,7 @@ export async function main(argv: string[]): Promise<number> {
    * ingest: its mtime marks alone would make the new team's config.json look
    * already-seen, and the sweep would skip it forever.
    */
-  const retarget = async (team: string, lead: string, asked?: string, tab?: string): Promise<void> => {
+  const retarget = async (team: string, lead: string, facts: typeof leadFacts, asked?: string, tab?: string): Promise<void> => {
     // Tells the picker a switch is loading, so it shuts instead of offering a
     // pick the select route would refuse.
     hub.publish();
@@ -620,11 +642,10 @@ export async function main(argv: string[]): Promise<number> {
     leadSessionId = lead;
     currentTeam = team;
     currentSession = '';
-    // Dropped, not left to the follower's next tick: these are the OLD team's
-    // name and branch, and holding them for even one interval would show the
-    // session you just left in the header of the one you switched to. Cleared
-    // here so the worst case is a blank field for a moment, not a wrong one.
-    leadFacts = {};
+    // With the rest of the target, not at the follower's next tick: until then
+    // the header would show the session you just left, or a mode worked out
+    // from a log that has not been read in yet.
+    leadFacts = facts;
     ingest = startIngest(gen, team, lead, carryByTarget.get(team));
     // Answering before the sweep lands would return a console with no team name
     // — which is also what http.ts's team() reads, so a control request racing
@@ -642,6 +663,11 @@ export async function main(argv: string[]): Promise<number> {
     return teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, session))?.name === team;
   };
 
+  /** Picking the team on screen again is answered at once, so it can land while a switch away is still reading. */
+  const overtaken = (target: string): SelectTeamOutcome => ({
+    ok: false, reason: 'busy', message: `another pick came in before the switch to ${target}`,
+  });
+
   const selectTeam = async (team: string): Promise<SelectTeamOutcome> => {
     // A rebuild for nothing is visible, not just wasteful: a fresh ingest has no
     // config until its sweep lands, so the console would blink empty.
@@ -657,6 +683,7 @@ export async function main(argv: string[]): Promise<number> {
       return { ok: false, reason: 'busy', message: `a team switch is already running — retry ${team}` };
     }
     switching = true;
+    const before = watching;
     try {
       let exists = false;
       try {
@@ -676,7 +703,10 @@ export async function main(argv: string[]): Promise<number> {
         };
       }
       const lead = typeof config.leadSessionId === 'string' ? config.leadSessionId : '';
-      await retarget(team, lead, (await formedBy(team, lead, currentSession)) ? currentSession : undefined);
+      const asked = (await formedBy(team, lead, currentSession)) ? currentSession : undefined;
+      const facts = await factsOf({ team, lead, members: config.members.length });
+      if (watching !== before) return overtaken(team);
+      await retarget(team, lead, facts, asked);
       watch({ kind: 'team', name: team });
       return { ok: true, changed: true };
     } finally {
@@ -695,7 +725,7 @@ export async function main(argv: string[]): Promise<number> {
    * already gets. `currentTeam` stays empty — there is no team to highlight in
    * the picker.
    */
-  const retargetSession = async (sessionId: string, tab?: string): Promise<void> => {
+  const retargetSession = async (sessionId: string, facts: typeof leadFacts, tab?: string): Promise<void> => {
     hub.publish();
     const gen = ++generation;
     leaveTarget();
@@ -703,17 +733,27 @@ export async function main(argv: string[]): Promise<number> {
     leadSessionId = sessionId;
     currentTeam = '';
     currentSession = sessionId;
-    leadFacts = {};
+    leadFacts = facts;
     ingest = startIngest(gen, undefined, sessionId, carryByTarget.get(sessionId));
     await ingest.sweep();
-    // Not left to the follower's next tick: the header would name the session
-    // by its id for up to FOLLOW_INTERVAL_MS after every switch.
-    leadFacts = await leadFactsOf(sessionId);
     await rehome(sessionId, sessionId, tab);
     hub.publish();
   };
 
-  type Target = { team: string; lead: string } | { session: string };
+  type Target = { team: string; lead: string; members: number } | { session: string };
+
+  /**
+   * Read before a switch starts, so it can put them on the frame together with
+   * the target. A target whose transcript cannot be read still opens.
+   */
+  const factsOf = async (target: Target, read?: SessionFacts): Promise<typeof leadFacts> => {
+    try {
+      return 'team' in target ? await leadFactsOf(target.lead, target.members, read) : await leadFactsOf(target.session, 1, read);
+    } catch (err) {
+      logError('read the target of a switch', err);
+      return {};
+    }
+  };
 
   /** Where the watch says the console should be; undefined means stay put. */
   const targetOf = async (walk: TeamWalk): Promise<Target | undefined> => {
@@ -721,18 +761,18 @@ export async function main(argv: string[]): Promise<number> {
     if (watching.kind === 'session') {
       const id = watching.id;
       const team = teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, id));
-      return team ? { team: team.name, lead: team.leadSessionId || id } : { session: id };
+      return team ? { team: team.name, lead: team.leadSessionId || id, members: team.members } : { session: id };
     }
     if (walk.teams.some((t) => t.name === currentTeam && t.members >= 2 && t.live)) return undefined;
     const team = autoTeam(walk.teams);
-    return team ? { team: team.name, lead: team.leadSessionId } : undefined;
+    return team ? { team: team.name, lead: team.leadSessionId, members: team.members } : undefined;
   };
 
   const shows = (target: Target): boolean =>
     'team' in target ? target.team === currentTeam : currentTeam === '' && target.session === currentSession;
 
-  const moveTo = (target: Target, asked?: string, tab?: string): Promise<void> =>
-    'team' in target ? retarget(target.team, target.lead, asked, tab) : retargetSession(target.session, tab);
+  const moveTo = (target: Target, facts: typeof leadFacts, asked?: string, tab?: string): Promise<void> =>
+    'team' in target ? retarget(target.team, target.lead, facts, asked, tab) : retargetSession(target.session, facts, tab);
 
   const selectSession = async (sessionId: string, tab?: string): Promise<SelectTeamOutcome> => {
     if (switching) {
@@ -743,21 +783,26 @@ export async function main(argv: string[]): Promise<number> {
       };
     }
     switching = true;
+    const before = watching;
     try {
       const walk = await walkTeams(teamsRoot, sessionsRoot, sessionId, projectsRoot);
       const team = teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, sessionId));
       if (!team && !(await sessionProjectDir(projectsRoot, sessionId, walk.sessions.cwds.get(sessionId)))) {
         return { ok: false, reason: 'missing', message: `no session ${sessionId}` };
       }
+      const target: Target = team
+        ? { team: team.name, lead: team.leadSessionId || sessionId, members: team.members }
+        : { session: sessionId };
+      const facts = shows(target) ? {} : await factsOf(target, walk.sessions);
+      if (watching !== before) return overtaken(sessionId);
       watch({ kind: 'session', id: sessionId });
-      const target: Target = team ? { team: team.name, lead: team.leadSessionId || sessionId } : { session: sessionId };
       // Rebuilding what is already on screen would blank it for a whole sweep,
       // but the tab that asked may still be reading another session.
       if (shows(target)) {
         if (tab) await claimTab(tab, sessionId);
         return { ok: true, changed: false };
       }
-      await moveTo(target, sessionId, tab);
+      await moveTo(target, facts, sessionId, tab);
       return { ok: true, changed: true };
     } finally {
       switching = false;
@@ -876,8 +921,6 @@ export async function main(argv: string[]): Promise<number> {
     // A switch that landed while the reads above awaited has set its own facts;
     // these are the previous target's, and the rows' `current` flags with them.
     if (gen !== generation) return;
-    // An ended session's facts reach the header without any row changing.
-    const learned = JSON.stringify(facts) !== JSON.stringify(leadFacts);
     leadFacts = facts;
 
     // With no Claude session running there is nothing to observe, and the
@@ -895,21 +938,21 @@ export async function main(argv: string[]): Promise<number> {
       liveRows = rows;
       liveRowsJson = json;
       hub.publish();
-      // The read-only tabs draw the same rows.
-      for (const pending of secondaries.values()) void pending.then((sec) => sec?.hub.publish(), () => {});
-    } else if (learned) {
-      hub.publish();
+      // The read-only tabs draw the same rows, and one of them may have lost its own.
+      for (const pending of secondaries.values()) void pending.then((sec) => sec?.refresh(), () => {});
     }
 
     // A select can claim `switching` and move the watch while the reads above
     // await, before its retarget bumps `generation`; moving now would race it.
     const asked = watching;
     const target = walk ? await targetOf(walk) : undefined;
-    if (switching || gen !== generation || watching !== asked || !target || shows(target)) return;
+    if (!target || shows(target)) return;
+    const found = await factsOf(target, walk?.sessions);
+    if (switching || gen !== generation || watching !== asked || shows(target)) return;
     switching = true;
     try {
       logInfo(`following ${'team' in target ? target.team : target.session}`);
-      await moveTo(target, asked.kind === 'session' ? asked.id : undefined);
+      await moveTo(target, found, asked.kind === 'session' ? asked.id : undefined);
     } catch (err) {
       logError('follow', err);
     } finally {
