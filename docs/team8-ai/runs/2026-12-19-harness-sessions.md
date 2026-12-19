@@ -3,7 +3,7 @@
 spec: docs/team8-ai/specs/2026-12-19-harness-sessions-design.md
 plan: docs/team8-ai/plans/2026-12-19-harness-sessions.md
 branch: harness-sessions
-pr: <url, at close>
+pr: https://github.com/mmartinsoliv/team8-ai/pull/13
 
 ## Brainstorm
 - path: architectural
