@@ -11,9 +11,9 @@ pr: <url, at close>
 - spec rounds with the user: 1 (scope, place, approach, two design sections, spec approved as written)
 
 ## Plan
-- plan: written by the lead · self-review fixes: <n>
-- tasks: <n> · tracks: <n> · waves: <n> · peak: <n> at once · mode: subagents | teammates | workflow — <the user's choice | read off the graph> — <reason>
-- estimate: ≈$<total> (per task in the plan's table)
+- plan: written by the lead · self-review fixes: 3 (a stale-listing race on unmount, mock typing, the console command's docs)
+- tasks: 6 · tracks: 3 · waves: 2 · peak: 2 at once · mode: teammates — the user's choice, as recommended — one feature whose server and web tracks build at once
+- estimate: ≈$12.85 (per task in the plan's table)
 
 ## Run
 - executors: <name> · <model> · <effort> · track <X> · wave <n>, one line each · peak <n> at once
