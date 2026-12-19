@@ -30,6 +30,8 @@ An adapter provides:
 - `info`: its id, its label, and its capabilities.
 - `listLive(current)`: the rows of sessions running now, and how many sessions are running. The two differ:
   headless runs count as running and have no row.
+- `running(except)`: how many sessions are running, leaving one out. A session that is ending still looks alive
+  while its last hook runs.
 - `listPast()`: the rows of ended sessions, newest first.
 
 The ids are `claude`, `codex` and `cursor`. Only `claude` has an adapter in this batch, labelled `claude`.
@@ -92,9 +94,8 @@ The mode only moves up. Each fact is something that has happened, so finishing t
 after a restart the mode is derived again from the files on disk.
 
 A teammate is told from a subagent by the sidecar file beside its transcript. A transcript with no sidecar
-counts as a subagent. The result is remembered per folder and read again only when the folder changes, because
-the sessions page covers every ended session on the machine. A sidecar that was missing or unreadable is read
-again on the next listing. The subagent count on a row stops including teammates.
+counts as a subagent. The answer is remembered per sidecar, because the sessions page covers every ended
+session on the machine. A sidecar that was missing or unreadable is read again on the next listing. The subagent count on a row stops including teammates.
 
 For the session on screen, the frame sees an event before the next listing does. The frame's mode is the
 higher of what its events show and what the listing found, and its own row in the picker takes the same value.
