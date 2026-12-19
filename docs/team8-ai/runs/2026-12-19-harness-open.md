@@ -16,4 +16,7 @@ pr: <url, at close>
 - estimate: ≈$12.20 (1.15 + 1.75 + 3.05 + 1.15 + 3.95 + 1.15)
 
 ## Run
-- <at close>
+- paused after task 3 of 6 (usage limit); first dispatch 2026-12-19T23:04Z. Next: registry (plan Task 4), from this branch
+- executors: open-1 · sonnet · medium · task 1; open-2 · opus · medium · task 2; open-3 · opus · medium · task 3
+- reviews: tasks 1 and 2 read by the lead; task 3 · 1/3 rounds, 1 Blocking and 7 Minor, fixed in 702395e and lead-verified
+- for Task 5: keep the fence, since a read in flight at close() still writes and the marker predates it; `auto` on a team with no lead answers session '' where today's is undefined (leadReachable tests !== undefined); the follower must still follow a watched session whose target is `known: false`
