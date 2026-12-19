@@ -43,7 +43,7 @@ function storeFolder(folder: string): void {
   }
 }
 
-const folderBase = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
+export const folderBase = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
 
 /** Every folder with a live session in it, most rows first, then by name. */
 export function foldersOf(rows: readonly SessionRow[]): { path: string; name: string; live: number }[] {
