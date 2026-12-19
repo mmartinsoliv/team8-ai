@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentNameFrom } from './ingest/hooks';
-import { agentOfTranscript, TAIL_POLL_MS } from './ingest/files';
+import { agentOfTranscript, TAIL_POLL_MS } from './harness/claude/files';
 import { FOLLOW_INTERVAL_MS, IDLE_EXIT_TICKS } from './index';
 import type { SessionRow, TeamState } from '../shared/domain';
 import type { Sidecar } from '../shared/roster';

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { isPidAlive, recycledSpares } from '../../lifecycle';
 import { logError } from '../../log';
-import { autoTeam, teamOfSession } from '../../watch';
+import { autoTeam, teamOfSession } from './teams';
 import { readJsonSafe } from '../../watch/jsonfile';
 import type { PastSession, SessionRow, TeamSummary } from '../../../shared/domain';
 import type { TeamConfig } from '../../../shared/roster';

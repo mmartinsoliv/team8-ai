@@ -1,13 +1,13 @@
 import path from 'node:path';
-import type { Store } from '../store';
-import { parseLine, type TranscriptRecord } from '../../shared/transcript';
+import type { Store } from '../../store';
+import { parseLine, type TranscriptRecord } from '../../../shared/transcript';
 import {
   emptyWorkflowUsageFold,
   workflowAgentIdOf,
   foldWorkflowAgentRecords,
   workflowUsageOf,
   type WorkflowUsageFold,
-} from '../../shared/workflow-usage';
+} from '../../../shared/workflow-usage';
 
 /**
  * The fourth kind of transcript under a project root, and the last one the

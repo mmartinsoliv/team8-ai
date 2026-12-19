@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { promises as fs, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore, type Store, type StoredEvent } from '../store';
-import type { InboxEntry } from '../../shared/mailbox';
+import { openStore, type Store, type StoredEvent } from '../../store';
+import type { InboxEntry } from '../../../shared/mailbox';
 import {
   startFileIngest,
   agentOfTranscript,
@@ -12,14 +12,14 @@ import {
   type IngestPaths,
   type FileIngest,
 } from './files';
-import { dedupeUsage, tokensOf, totalCost, usageRecordsOf } from '../../shared/usage';
-import { splitTok } from '../../shared/cost';
-import { buildRoster } from '../../shared/roster';
-import { toTranscriptLines, type TranscriptRecord } from '../../shared/transcript';
-import { project } from '../project';
-import { foldWorkflows } from '../workflow';
-import type { Agent, WorkflowRun } from '../../shared/domain';
-import type { RosterPayload, TranscriptPayload, TaskPayload, MailPayload } from '../project';
+import { dedupeUsage, tokensOf, totalCost, usageRecordsOf } from '../../../shared/usage';
+import { splitTok } from '../../../shared/cost';
+import { buildRoster } from '../../../shared/roster';
+import { toTranscriptLines, type TranscriptRecord } from '../../../shared/transcript';
+import { project } from '../../project';
+import { foldWorkflows } from '../../workflow';
+import type { Agent, WorkflowRun } from '../../../shared/domain';
+import type { RosterPayload, TranscriptPayload, TaskPayload, MailPayload } from '../../project';
 
 const FIXTURES = path.resolve(process.cwd(), 'fixtures');
 const SLUG = '-Users-me-code-team8-ai';

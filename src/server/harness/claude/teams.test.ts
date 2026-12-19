@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import type { TeamSummary } from '../shared/domain';
-import { autoTeam, teamOfSession } from './watch';
+import type { TeamSummary } from '../../../shared/domain';
+import { autoTeam, teamOfSession } from './teams';
 
 function team(name: string, over: Partial<TeamSummary> = {}): TeamSummary {
   return {

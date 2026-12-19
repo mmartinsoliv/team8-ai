@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
 const watcherFiles = [
-  'src/server/ingest/files.test.ts',
+  'src/server/harness/claude/files.test.ts',
   'src/server/watch/jsonfile.test.ts',
   'src/server/watch/tail.test.ts',
 ];
