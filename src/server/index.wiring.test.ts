@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { promises as fs } from 'node:fs';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { constants, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -544,6 +544,35 @@ describe('push -> pull wiring', () => {
         main.close();
         side.close();
       }
+    },
+    20_000,
+  );
+
+  it(
+    "answers a switch while another tab's read-only view is still being built",
+    async () => {
+      home = await layout();
+      const url = await boot(home);
+      // Opening a pipe for reading blocks until somebody writes to it, so the
+      // view of this session stays half built for as long as the test wants.
+      const slow = path.join(home, 'projects', SLUG, `${SOLO_SESSION}.jsonl`);
+      await fs.mkdir(path.join(home, 'projects', SLUG, SOLO_SESSION), { recursive: true });
+      execFileSync('mkfifo', [slow]);
+      const main = await openTab(url, LEAD_SESSION, 'tab-main');
+      const building = openTab(url, SOLO_SESSION, 'tab-side');
+      await fetch(`${url}/health`);
+
+      const answered = await Promise.race([
+        selectSession(url, LEAD_SESSION, 'tab-main').then((r) => r.status),
+        new Promise<string>((r) => setTimeout(() => r('still waiting'), 3000)),
+      ]);
+      const writer = await fs.open(slow, constants.O_RDWR | constants.O_NONBLOCK);
+      const side = await building;
+      await writer.close();
+      main.close();
+      side.close();
+      expect(answered).toBe(200);
+      expect([side.first.leadSessionId, side.first.readOnly]).toEqual([SOLO_SESSION, true]);
     },
     20_000,
   );
@@ -1198,6 +1227,35 @@ describe('which team a console boots onto', () => {
     expect(await waitForTeamNamed(url, '', FOLLOW_INTERVAL_MS * 3)).toBe('');
     // The name goes blank as the move starts; its sweep lands a moment later.
     await expect.poll(lines, { timeout: 3000 }).toEqual([SOLO_LINE]);
+  }, 20_000);
+
+  it.each([
+    ['its own', SOLO_SESSION],
+    ['its re-keyed', 'fresh-id-nobody-has'],
+  ])("keeps the booted session's open card and branch when %s team is selected by name", async (_, leadSessionId) => {
+    const dir = await rekeyedHome();
+    const team = 'rekeyed-team';
+    // Not formed yet: the sidecar is there, the team's directory is not.
+    await fs.rm(path.join(dir, 'teams', team), { recursive: true });
+    const url = await boot(dir, ['--session', SOLO_SESSION], null);
+    const held = new AbortController();
+    try {
+      expect((await postBranch(url, 'from-the-hook')).status).toBe(200);
+      void fetch(`${url}/hook`, {
+        method: 'POST',
+        signal: held.signal,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: SOLO_SESSION, tool_name: 'Bash', tool_input: { command: 'ls' } }),
+      }).catch(() => {});
+      await expect.poll(async () => (await snapshot(url)).needsYou.length).toBe(1);
+
+      await writeTeamConfig(dir, team, leadSessionId, 'probe-rk');
+      expect((await selectTeam(url, team)).status).toBe(200);
+      const after = await snapshot(url);
+      expect([after.teamName, after.branch, after.needsYou.length]).toEqual([team, 'from-the-hook', 1]);
+    } finally {
+      held.abort();
+    }
   }, 20_000);
 
   it('a watched session follows its lead-only team to the re-keyed one', async () => {

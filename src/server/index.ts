@@ -1594,12 +1594,14 @@ export async function main(argv: string[]): Promise<number> {
   /**
    * Puts the tab that asked for `sessionId` on the main hub, wherever it was
    * reading from. Every client under its id, not the first: a tab that
-   * reconnected can still have its old socket beside the new one.
+   * reconnected can still have its old socket beside the new one. A view still
+   * being built has no clients yet, and waiting for it would hold the switch.
    */
   const claimTab = async (tab: string, sessionId: string): Promise<void> => {
     hub.retag(tab, sessionId);
     for (const pending of [...secondaries.values()]) {
-      const sec = await pending.catch(() => null);
+      // `pending` itself goes first: anything chained on it settles later and loses.
+      const sec = await Promise.race([pending, null]).catch(() => null);
       for (const { res } of sec?.hub.release((who) => who.tab !== tab) ?? []) hub.adopt(res, { session: sessionId, tab });
     }
   };
@@ -1702,6 +1704,14 @@ export async function main(argv: string[]): Promise<number> {
     hub.publish();
   };
 
+  /** Whether `team` is the one `session` drives; a re-keyed team's config names another lead. */
+  const formedBy = async (team: string, lead: string, session: string): Promise<boolean> => {
+    if (session === '') return false;
+    if (lead === session) return true;
+    const walk = await walkTeams(teamsRoot, sessionsRoot, session, projectsRoot);
+    return teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, session))?.name === team;
+  };
+
   const selectTeam = async (team: string): Promise<SelectTeamOutcome> => {
     // A rebuild for nothing is visible, not just wasteful: a fresh ingest has no
     // config until its sweep lands, so the console would blink empty.
@@ -1735,7 +1745,8 @@ export async function main(argv: string[]): Promise<number> {
           message: `teams/${team}/config.json is missing or unreadable`,
         };
       }
-      await retarget(team, typeof config.leadSessionId === 'string' ? config.leadSessionId : '');
+      const lead = typeof config.leadSessionId === 'string' ? config.leadSessionId : '';
+      await retarget(team, lead, (await formedBy(team, lead, currentSession)) ? currentSession : undefined);
       watch({ kind: 'team', name: team });
       return { ok: true, changed: true };
     } finally {
