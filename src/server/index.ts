@@ -274,6 +274,8 @@ interface TranscriptFacts {
   prompt?: string;
   command?: string;
   spoke?: boolean;
+  /** Read from its first byte, so a prompt found in an append is the first one. */
+  fromTop?: boolean;
 }
 const transcriptFacts = new Map<string, { offset: number; facts: TranscriptFacts }>();
 
@@ -467,7 +469,9 @@ export async function transcriptMeta(
       }
       // Whole lines only: a record being written right now is read next time.
       const whole = read.subarray(0, read.lastIndexOf(0x0a) + 1);
-      if (!first || offset === 0) learnAsk(whole);
+      if (first) facts.fromTop = offset === 0;
+      // Past a gap nobody read, the next prompt is a later one, not the first.
+      if (facts.fromTop) learnAsk(whole);
       // The only user record can sit past the head of a big file.
       facts.spoke = facts.spoke || whole.includes('"type":"user"');
       facts.customTitle = lastRecordField(whole, 'custom-title', 'customTitle') ?? facts.customTitle;
@@ -1587,15 +1591,16 @@ export async function main(argv: string[]): Promise<number> {
     }
     return (await secondaryFor(sessionId))?.hub ?? null;
   };
-  /** Puts the tab that asked for `sessionId` on the main hub, wherever it was reading from. */
+  /**
+   * Puts the tab that asked for `sessionId` on the main hub, wherever it was
+   * reading from. Every client under its id, not the first: a tab that
+   * reconnected can still have its old socket beside the new one.
+   */
   const claimTab = async (tab: string, sessionId: string): Promise<void> => {
-    if (hub.retag(tab, sessionId)) return;
+    hub.retag(tab, sessionId);
     for (const pending of [...secondaries.values()]) {
       const sec = await pending.catch(() => null);
-      const [mine] = sec?.hub.release((who) => who.tab !== tab) ?? [];
-      if (!mine) continue;
-      hub.adopt(mine.res, { session: sessionId, tab });
-      return;
+      for (const { res } of sec?.hub.release((who) => who.tab !== tab) ?? []) hub.adopt(res, { session: sessionId, tab });
     }
   };
   /**
@@ -1646,6 +1651,26 @@ export async function main(argv: string[]): Promise<number> {
   };
 
   /**
+   * Stops the ingest on screen and keeps what it leaves under its own target.
+   *
+   * A console booted on a session logs to a scratch file, and the store hands a
+   * scratch file's events to whatever it is pointed at next. That is right only
+   * when the session is moving to the team it formed (`asked` is still its id).
+   * For any other target the events are filed under the session first, or they
+   * would show up in the target's log and be missing on the way back.
+   */
+  const leaveTarget = (asked?: string): void => {
+    const carry = ingest.close();
+    if (currentSession !== '' && asked === currentSession) {
+      // Its events go with it, so the offsets into them are no use to a return.
+      carryByTarget.delete(currentSession);
+      return;
+    }
+    if (currentSession !== '') store.setTeam(currentSession);
+    carryByTarget.set(currentTeam || currentSession, carry);
+  };
+
+  /**
    * Only the ingest is rebuilt. The store is RE-POINTED: setTeam already clears
    * the events, loads the target team's log and hands the owner stamp over,
    * while reopening it would orphan the hub's snapshot closure, `live`, and the
@@ -1658,7 +1683,7 @@ export async function main(argv: string[]): Promise<number> {
     // pick the select route would refuse.
     hub.publish();
     const gen = ++generation;
-    carryByTarget.set(currentTeam || currentSession, ingest.close());
+    leaveTarget(asked);
     store.setTeam(team);
     leadSessionId = lead;
     currentTeam = team;
@@ -1732,7 +1757,7 @@ export async function main(argv: string[]): Promise<number> {
   const retargetSession = async (sessionId: string, tab?: string): Promise<void> => {
     hub.publish();
     const gen = ++generation;
-    carryByTarget.set(currentTeam || currentSession, ingest.close());
+    leaveTarget();
     store.setTeam(sessionId);
     leadSessionId = sessionId;
     currentTeam = '';
@@ -1927,6 +1952,8 @@ export async function main(argv: string[]): Promise<number> {
       liveRows = rows;
       liveRowsJson = json;
       hub.publish();
+      // The read-only tabs draw the same rows.
+      for (const pending of secondaries.values()) void pending.then((sec) => sec?.hub.publish(), () => {});
     }
 
     // A select can claim `switching` and move the watch while the reads above

@@ -15,6 +15,7 @@ import {
   transcriptMeta,
   walkTeams,
   DEFAULT_PORT,
+  HEAD_WINDOW,
   TAIL_WINDOW,
 } from './index';
 import type { EventKind, StoredEvent, Store } from './store';
@@ -687,6 +688,26 @@ describe('listPast', () => {
     await transcript(1, body + user('said late'));
     await transcript(2, body);
     expect((await listPast(projects(), sessions())).map((r) => r.id)).toEqual([id(1)]);
+  });
+
+  it('never takes a later prompt for the first one when the first was out of reach', async () => {
+    const pad = (bytes: number) => line({ type: 'assistant', pad: 'x'.repeat(bytes) });
+    const file = await transcript(
+      1,
+      user('<command-name>/run</command-name>') + pad(HEAD_WINDOW) + user('the real first prompt') + pad(TAIL_WINDOW) + line({ type: 'system' }),
+    );
+    const titles = async () => (await listPast(projects(), sessions())).map((r) => r.title);
+    expect(await titles()).toEqual(['/run']);
+    await fs.appendFile(file, user('ok thanks'));
+    expect(await titles()).toEqual(['/run']);
+  });
+
+  it('still learns the first prompt from an append to a transcript read from its top', async () => {
+    const file = await transcript(1, user('<command-name>/run</command-name>'));
+    const titles = async () => (await listPast(projects(), sessions())).map((r) => r.title);
+    expect(await titles()).toEqual(['/run']);
+    await fs.appendFile(file, user('now a prompt'));
+    expect(await titles()).toEqual(['now a prompt']);
   });
 
   it('counts subagents, and drops an unreadable transcript without dropping the list', async () => {

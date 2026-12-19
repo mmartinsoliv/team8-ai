@@ -49,3 +49,24 @@ it('retags the one client a tab id names, and says when there is none', () => {
   expect(hub.release((who) => who.session === 'b').map((r) => r.who)).toEqual([{ session: 'a', tab: 't2' }]);
   hub.close();
 });
+
+it('retags every client a tab id names, so a duplicate is never left behind', () => {
+  const hub = createStream(() => state('alpha'), 10);
+  hub.subscribe(client().as, { session: 'a', tab: 't1' });
+  hub.subscribe(client().as, { session: 'a', tab: 't1' });
+  expect(hub.retag('t1', 'b')).toBe(true);
+  expect(hub.release(() => false).map((r) => r.who.session)).toEqual(['b', 'b']);
+  hub.close();
+});
+
+it('does not count a socket that died before it was subscribed or adopted', () => {
+  const hub = createStream(() => state('alpha'), 10);
+  const dead = client();
+  Object.assign(dead.res, { destroyed: true });
+  hub.subscribe(dead.as, { session: 'a', tab: 't1' });
+  expect(hub.clients).toBe(0);
+  hub.adopt(dead.as, { session: 'a', tab: 't1' });
+  expect(hub.clients).toBe(0);
+  expect(dead.res.write).not.toHaveBeenCalled();
+  hub.close();
+});

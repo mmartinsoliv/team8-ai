@@ -17,7 +17,7 @@ export interface StreamHub {
   release(keep: (who: StreamClient) => boolean): { res: ServerResponse; who: StreamClient }[];
   /** Takes over a client whose headers another hub already sent. */
   adopt(res: ServerResponse, who?: StreamClient): void;
-  /** Points the tab's client at another session. False when the tab is not on this hub. */
+  /** Points every client of the tab at another session. False when the tab is not on this hub. */
   retag(tab: string, session: string): boolean;
   publish(): void;
   close(): void;
@@ -57,6 +57,9 @@ export function createStream(snapshot: () => TeamState, coalesceMs = COALESCE_MS
         res.end();
         return;
       }
+      // The tab hung up while its stream was being built. Its 'close' has
+      // already fired, so nothing would ever take it off this hub.
+      if (res.destroyed) return;
       // Build the first frame BEFORE the headers go out. A throw from
       // snapshot() after writeHead leaves the caller's error path unable to
       // answer at all, and the browser holding an open, silent SSE socket.
@@ -83,12 +86,13 @@ export function createStream(snapshot: () => TeamState, coalesceMs = COALESCE_MS
     },
 
     retag(tab, session) {
+      let found = false;
       for (const [res, who] of clients) {
         if (who.tab !== tab) continue;
         clients.set(res, { ...who, session });
-        return true;
+        found = true;
       }
-      return false;
+      return found;
     },
 
     adopt(res, who = {}) {
@@ -96,6 +100,7 @@ export function createStream(snapshot: () => TeamState, coalesceMs = COALESCE_MS
         res.end();
         return;
       }
+      if (res.destroyed) return;
       try {
         res.write(frame('snapshot', snapshot()));
       } catch (err) {
