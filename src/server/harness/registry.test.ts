@@ -57,6 +57,7 @@ it('flags the row on screen now, even on the rows it kept from before a switch',
     listLive: async () => ({
       rows: [liveRow({ id: 'a', harness: 'claude', current: true }), liveRow({ id: 'b', harness: 'claude', team: 'crew' })],
       running: 2,
+      look: fakeHarness().look(),
     }),
   });
   const registry = createRegistry([claude]);

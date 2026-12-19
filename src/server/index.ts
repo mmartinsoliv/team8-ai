@@ -250,7 +250,7 @@ export async function main(argv: string[]): Promise<number> {
   const sessionsRoot = path.join(cli.claudeHome, 'sessions');
   const projectsRoot = path.join(cli.claudeHome, 'projects');
   setTeamsRoot(teamsRoot);
-  const claude = createClaudeHarness({ teams: teamsRoot, sessions: sessionsRoot, projects: projectsRoot });
+  const claude = createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd });
   const registry = createRegistry([claude]);
 
   const discovered = await discoverTeam(teamsRoot, sessionsRoot, cli.team, { session: cli.session, projectsRoot });

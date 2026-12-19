@@ -8,7 +8,7 @@ export interface RunningCount { running: number; complete: boolean }
 
 export interface Registry {
   readonly infos: HarnessInfo[];
-  listLive(current: string): Promise<LiveListing & RunningCount>;
+  listLive(current: string): Promise<Pick<LiveListing, 'rows'> & RunningCount>;
   running(except?: string): Promise<RunningCount>;
   listPast(): Promise<PastSession[]>;
 }

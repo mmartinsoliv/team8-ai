@@ -23,7 +23,7 @@ async function world() {
   };
   return {
     dir,
-    harness: createClaudeHarness({ teams: path.join(dir, 'teams'), sessions, projects }),
+    harness: createClaudeHarness({ home: dir }),
     live: async (entrypoint?: string) => {
       await fs.mkdir(sessions, { recursive: true });
       await fs.writeFile(path.join(sessions, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: LIVE, cwd: CWD }));
@@ -33,6 +33,14 @@ async function world() {
     close: () => fs.rm(dir, { recursive: true, force: true }),
   };
 }
+
+const putTeam = async (dir: string, name: string, leadSessionId: string | undefined, members = 2) => {
+  await fs.mkdir(path.join(dir, 'teams', name), { recursive: true });
+  await fs.writeFile(path.join(dir, 'teams', name, 'config.json'), JSON.stringify({
+    name, createdAt: Date.now(), leadAgentId: 'team-lead', leadSessionId,
+    members: Array.from({ length: members }, (_, i) => ({ agentId: i ? `a${i}` : 'team-lead', name: i ? `a${i}` : 'team-lead', cwd: CWD })),
+  }));
+};
 
 harnessContract('claude', world);
 
@@ -68,7 +76,7 @@ it('counts a headless run as running, and gives it no row', async () => {
   const w = await world();
   try {
     await w.live('sdk-cli');
-    expect(await w.harness.listLive('')).toEqual({ rows: [], running: 1 });
+    expect(await w.harness.listLive('')).toMatchObject({ rows: [], running: 1 });
   } finally {
     await w.close();
   }
@@ -114,6 +122,141 @@ it('never takes a running session for an ended one, whichever read of the sessio
     }
   } finally {
     vi.restoreAllMocks();
+    await w.close();
+  }
+});
+
+it('opens a session as the team it leads, and that team by its name', async () => {
+  const w = await world();
+  try {
+    await w.live();
+    await putTeam(w.dir, 'session-mine', LIVE, 3);
+    const target = { key: 'session-mine', team: 'session-mine', session: LIVE, about: LIVE, members: 3, known: true };
+    expect(await w.harness.look().resolve(LIVE)).toEqual(target);
+    expect(await w.harness.look().resolveTeam('session-mine')).toEqual({ target });
+    expect(await w.harness.look().preferred('')).toEqual(target);
+    expect((await w.harness.look().facts(LIVE, 3)).observedMode).toBe('teammates');
+  } finally {
+    await w.close();
+  }
+});
+
+it('follows the session that drives a re-keyed team, whose config names one with no files', async () => {
+  const w = await world();
+  try {
+    await w.live();
+    await putTeam(w.dir, 'session-rekeyed', 'no-such-session');
+    const subagents = path.join(w.dir, 'projects', CWD.replace(/[^a-zA-Z0-9]/g, '-'), LIVE, 'subagents');
+    await fs.mkdir(subagents, { recursive: true });
+    await fs.writeFile(path.join(subagents, 'agent-aprobe-1111111111111111.meta.json'), JSON.stringify({
+      agentType: 'probe', description: 'x', name: 'a1', spawnDepth: 0, model: 'm', taskKind: 'in_process_teammate', teamName: 'session-rekeyed',
+    }));
+    expect(await w.harness.look().resolve(LIVE)).toMatchObject({
+      key: 'session-rekeyed', session: 'no-such-session', about: LIVE, members: 2, known: true,
+    });
+  } finally {
+    await w.close();
+  }
+});
+
+it('keeps auto on the live team it shows, though a newer one is live too', async () => {
+  const w = await world();
+  try {
+    await putTeam(w.dir, 'session-old', 'lead-old');
+    await putTeam(w.dir, 'session-new', 'lead-new');
+    const newest = await w.harness.look().preferred('');
+    const other = newest?.key === 'session-old' ? 'session-new' : 'session-old';
+    expect((await w.harness.look().preferred(other))?.key).toBe(other);
+  } finally {
+    await w.close();
+  }
+});
+
+it('says why a team cannot be opened, and boots waiting on one that is not written yet', async () => {
+  const w = await world();
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    expect(await w.harness.look().resolveTeam('later')).toEqual({ missing: 'no team later' });
+    expect(await w.harness.initial({ team: 'later', session: LIVE })).toEqual({
+      key: 'later', team: 'later', session: LIVE, about: LIVE, members: 1, known: false,
+    });
+    await fs.mkdir(path.join(w.dir, 'teams', 'broken'), { recursive: true });
+    expect(await w.harness.look().resolveTeam('broken')).toEqual({ missing: 'teams/broken/config.json is missing or unreadable' });
+  } finally {
+    error.mockRestore();
+    await w.close();
+  }
+});
+
+it('answers the follower without reading the sessions folder again', async () => {
+  const w = await world();
+  try {
+    await w.live();
+    const { look } = await w.harness.listLive('');
+    const reads = vi.spyOn(fs, 'readdir');
+    await look.resolve(LIVE);
+    await look.facts(LIVE, 1);
+    expect(reads.mock.calls.filter(([dir]) => dir === path.join(w.dir, 'sessions'))).toEqual([]);
+  } finally {
+    vi.restoreAllMocks();
+    await w.close();
+  }
+});
+
+it('opens a fork of a lead as that lead\'s team, about the fork', async () => {
+  const w = await world();
+  try {
+    await w.ended();
+    await putTeam(w.dir, 'session-forked', ENDED);
+    const fork = 'cccccccc-0000-4000-8000-000000000003';
+    const folder = path.join(w.dir, 'projects', CWD.replace(/[^a-zA-Z0-9]/g, '-'));
+    await fs.writeFile(path.join(folder, `${fork}.jsonl`), `${JSON.stringify({ type: 'user', forkedFrom: { sessionId: ENDED } })}\n`);
+    await fs.rm(path.join(folder, `${ENDED}.jsonl`));
+    expect(await w.harness.look().resolve(fork)).toMatchObject({ key: 'session-forked', session: ENDED, about: fork });
+  } finally {
+    await w.close();
+  }
+});
+
+it('boots on the session that came with a team whose config names no lead', async () => {
+  const w = await world();
+  try {
+    await putTeam(w.dir, 'session-leadless', undefined);
+    expect(await w.harness.initial({ team: 'session-leadless', session: LIVE })).toMatchObject({
+      key: 'session-leadless', session: LIVE, about: LIVE, members: 2, known: true,
+    });
+  } finally {
+    await w.close();
+  }
+});
+
+it('reads the name, branch and plan off the session\'s own files', async () => {
+  const w = await world();
+  try {
+    await w.live();
+    const transcript = path.join(w.dir, 'projects', CWD.replace(/[^a-zA-Z0-9]/g, '-'), `${LIVE}.jsonl`);
+    await fs.appendFile(transcript, `${JSON.stringify({ type: 'custom-title', customTitle: 'from the transcript' })}\n${JSON.stringify({ type: 'user', gitBranch: 'topic' })}\n`);
+    expect(await w.harness.look().facts(LIVE, 1)).toMatchObject({ sessionName: 'from the transcript', branch: 'topic', observedMode: 'solo' });
+    await fs.writeFile(path.join(w.dir, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: LIVE, cwd: CWD, name: 'renamed' }));
+    expect((await w.harness.look().facts(LIVE, 1)).sessionName).toBe('renamed');
+    expect(await w.harness.look().facts('', 1)).toEqual({});
+    expect((await w.harness.look().facts('', 2)).observedMode).toBe('teammates');
+  } finally {
+    await w.close();
+  }
+});
+
+it('hands over the script of a run already shown, and of no other', async () => {
+  const w = await world();
+  try {
+    await w.live();
+    const scripts = path.join(w.dir, 'projects', CWD.replace(/[^a-zA-Z0-9]/g, '-'), LIVE, 'workflows', 'scripts');
+    await fs.mkdir(scripts, { recursive: true });
+    await fs.writeFile(path.join(scripts, 'audit-wf_1.js'), 'run()');
+    expect(await w.harness.workflowScript!(LIVE, 'wf_1', new Set(['wf_1']))).toMatchObject({ source: 'as-executed', script: 'run()' });
+    expect(await w.harness.workflowScript!(LIVE, 'wf_1', new Set())).toBeNull();
+    expect(await w.harness.workflowScript!('nobody', 'wf_1', new Set(['wf_1']))).toBeNull();
+  } finally {
     await w.close();
   }
 });

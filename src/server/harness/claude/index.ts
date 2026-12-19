@@ -1,8 +1,16 @@
+import path from 'node:path';
 import type { HarnessInfo } from '../../../shared/harness';
 import type { Harness } from '../contract';
-import { listLive, listPast, readSessions, type SessionFacts, type TeamWalk } from './discovery';
+import {
+  listLive, listPast, readSessions, sessionProjectDir, workflowScriptOf, type SessionFacts, type TeamWalk,
+} from './discovery';
+import { createLook, type ClaudeRoots } from './look';
 
-export interface ClaudeRoots { teams: string; sessions: string; projects: string }
+export interface ClaudeOptions {
+  home: string;
+  /** Where the console was started: the fallback for finding the lead session's files. */
+  cwd?: string;
+}
 
 export interface ClaudeHarness extends Harness {
   /**
@@ -31,21 +39,48 @@ function countRunning(facts: SessionFacts): number {
   return facts.live.size + facts.unreadable.size;
 }
 
-export function createClaudeHarness(roots: ClaudeRoots): ClaudeHarness {
+export function createClaudeHarness({ home, cwd }: ClaudeOptions): ClaudeHarness {
+  const roots: ClaudeRoots = {
+    teams: path.join(home, 'teams'),
+    sessions: path.join(home, 'sessions'),
+    projects: path.join(home, 'projects'),
+    tasks: path.join(home, 'tasks'),
+  };
   let walk: TeamWalk | undefined;
   return {
     info: CLAUDE_INFO,
     lastWalk: () => walk,
+    look: () => createLook(roots),
     async listLive(current) {
       try {
         const listing = await listLive(roots.teams, roots.sessions, roots.projects, current);
         const running = countRunning(listing.walk.sessions);
         walk = listing.walk;
-        return { rows: listing.rows, running };
+        return { rows: listing.rows, running, look: createLook(roots, listing.walk) };
       } catch (err) {
         walk = undefined;
         throw err;
       }
+    },
+    async initial({ team, session }) {
+      const look = createLook(roots);
+      if (team) {
+        const found = await look.resolveTeam(team);
+        if ('target' in found) {
+          // A config can name no lead; the session that came with the team is the one to show then.
+          const lead = found.target.session || (session ?? '');
+          return { ...found.target, session: lead, about: lead };
+        }
+        // The launcher names a team before the spawn that writes its config.
+        // Any other team on disk would be the wrong one, so this one is waited for.
+        return { key: team, team, session: session ?? '', about: session ?? '', members: 1, known: false };
+      }
+      return session ? look.resolve(session) : look.preferred('');
+    },
+    async workflowScript(session, runId, known) {
+      const { cwds } = await readSessions(roots.sessions);
+      const dir = await sessionProjectDir(roots.projects, session, cwds.get(session) ?? cwd);
+      return dir ? workflowScriptOf(dir, runId, known) : null;
     },
     async running(except) {
       const facts = await readSessions(roots.sessions);

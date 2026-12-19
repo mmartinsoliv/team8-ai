@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { PastSession, SessionRow } from '../../shared/domain';
-import { parseSessionKey } from '../../shared/harness';
+import { parseSessionKey, sessionKey } from '../../shared/harness';
 import type { Harness } from './contract';
+
+export { fakeHarness, liveRow, pastRow } from './fake.testkit';
 
 export interface HarnessWorld {
   harness: Harness;
@@ -25,7 +26,7 @@ export function harnessContract(name: string, open: () => Promise<HarnessWorld>)
 
     it('lists nothing on an empty machine', () =>
       inWorld(async ({ harness }) => {
-        expect(await harness.listLive('')).toEqual({ rows: [], running: 0 });
+        expect(await harness.listLive('')).toMatchObject({ rows: [], running: 0 });
         expect(await harness.running()).toBe(0);
         expect(await harness.listPast()).toEqual([]);
       }));
@@ -55,29 +56,33 @@ export function harnessContract(name: string, open: () => Promise<HarnessWorld>)
         expect((await harness.listPast()).map((r) => [r.id, r.harness])).toEqual([[key, harness.info.id]]);
         expect((await harness.listLive('')).rows).toEqual([]);
       }));
+
+    it('says what a session opens as, live or ended', () =>
+      inWorld(async ({ harness, live, ended }) => {
+        for (const key of [await live(), await ended()]) {
+          const target = await harness.look().resolve(key);
+          expect(target).toMatchObject({ key, session: key, about: key, members: 1, known: true });
+          expect(target.team).toBeUndefined();
+          expect((await harness.look().facts(key, 1)).observedMode).toBe('solo');
+          expect(await harness.initial({ session: key })).toEqual(target);
+        }
+      }));
+
+    it('does not know a session with nothing on disk, and can still name it', () =>
+      inWorld(async ({ harness }) => {
+        const key = sessionKey(harness.info.id, 'nobody');
+        expect(await harness.look().resolve(key)).toMatchObject({ key, session: key, known: false });
+        expect(await harness.look().facts(key, 1)).not.toHaveProperty('observedMode');
+        expect(await harness.initial({})).toBeUndefined();
+        expect(await harness.look().preferred('')).toBeUndefined();
+        expect(await harness.look().resolveTeam('nobody')).toHaveProperty('missing');
+      }));
+
+    it('answers from the read its listing made', () =>
+      inWorld(async ({ harness, live }) => {
+        const key = await live();
+        const { look } = await harness.listLive('');
+        expect(await look.resolve(key)).toMatchObject({ key, known: true });
+      }));
   });
-}
-
-export const liveRow = (over: Partial<SessionRow> = {}): SessionRow => ({
-  id: 'codex__live', harness: 'codex', title: 'live', observedMode: 'solo', members: 1, folder: '/code/app', busy: false, current: false, ...over,
-});
-export const pastRow = (over: Partial<PastSession> = {}): PastSession => ({
-  id: 'codex__past', harness: 'codex', title: 'past', observedMode: 'solo', folder: '/code/app', resumeFrom: '/code/app', endedAt: 1, ...over,
-});
-
-/** An adapter over two arrays. Replace a method to make it fail. */
-export function fakeHarness(live: SessionRow[] = [], past: PastSession[] = []): Harness {
-  return {
-    info: {
-      id: 'codex',
-      label: 'fake codex',
-      capabilities: {
-        teams: false, workflows: false, messaging: false, approvals: true, tasks: false,
-        tokenUsage: true, cost: false, exactTimestamps: true, brief: false,
-      },
-    },
-    listLive: async (current) => ({ rows: live.map((r) => ({ ...r, current: r.id === current })), running: live.length }),
-    running: async (except) => live.filter((r) => r.id !== except).length,
-    listPast: async () => [...past],
-  };
 }
