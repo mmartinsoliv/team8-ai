@@ -1,5 +1,7 @@
 import { createContext, useCallback, useEffect, useRef, useState } from 'react';
 import type { Agent, Diff, TeamState, TranscriptLine, ViewId } from '../../shared/domain';
+import { postJson } from '../api';
+import type { SwitchOutcome } from './useSwitch';
 
 export const VIEW_IDS: readonly ViewId[] = ['wall', 'overview', 'comms', 'tasks', 'trace', 'grid', 'usage'];
 
@@ -48,6 +50,20 @@ export function readSessionRoute(pathname: string): string | null {
   return SESSION_ROUTE.exec(pathname)?.[1] ?? null;
 }
 
+export const SESSIONS_PATH = '/sessions';
+
+// Not crypto.randomUUID: it only has to differ between the tabs open on one console.
+const newTabId = (): string =>
+  `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
+function pushPath(path: string): void {
+  try {
+    window.history.pushState(null, '', path);
+  } catch {
+    // The switch has landed on the server either way.
+  }
+}
+
 export interface TeamStateStore {
   state: TeamState | null;
   connected: boolean;
@@ -74,6 +90,12 @@ export interface TeamStateStore {
   /** The patch open in the diff modal, or null when none is. */
   openDiff: Diff | null;
   setOpenDiff(diff: Diff | null): void;
+  /** `sessions` while `/sessions` is open; the console behind it keeps streaming. */
+  page: 'console' | 'sessions';
+  /** Moves this tab, and only this tab, to another session. */
+  switchTo(id: string): Promise<SwitchOutcome>;
+  openSessions(): void;
+  closeSessions(): void;
 }
 
 // A diff-bearing row can be clicked from any view the transcript renders in
@@ -246,6 +268,20 @@ export function useTeamState(url = '/stream'): TeamStateStore {
       sessionRoute,
     };
   });
+  const [tab] = useState(newTabId);
+  // The session this tab's stream asks for: what a reconnect has to return to.
+  // Null for a bare tab, which follows the console wherever it goes.
+  const route = useRef(initial.sessionRoute);
+  const [page, setPage] = useState<'console' | 'sessions'>(() =>
+    window.location.pathname === SESSIONS_PATH ? 'sessions' : 'console',
+  );
+  // The session picked on the sessions page, until a frame shows it.
+  const [arriving, setArriving] = useState<string | null>(null);
+  // How many switches await their ack. A frame can beat the ack that lets
+  // `switchTo` push, and a URL rewritten in between would replace the history
+  // entry Back has to return to.
+  const inFlight = useRef(0);
+  const [urlTick, setUrlTick] = useState(0);
   const [state, setState] = useState<TeamState | null>(null);
   const [connected, setConnected] = useState(false);
   const [view, setView] = useState<ViewId>(initial.view);
@@ -310,9 +346,10 @@ export function useTeamState(url = '/stream'): TeamStateStore {
     let retry: ReturnType<typeof setTimeout> | undefined;
 
     const connect = () => {
-      const es = new EventSource(
-        initial.sessionRoute ? `${url}?session=${encodeURIComponent(initial.sessionRoute)}` : url,
-      );
+      const query = new URLSearchParams();
+      if (route.current) query.set('session', route.current);
+      query.set('tab', tab);
+      const es = new EventSource(`${url}?${query.toString()}`);
       source = es;
 
       const onState = (ev: Event) => {
@@ -345,14 +382,77 @@ export function useTeamState(url = '/stream'): TeamStateStore {
       clearTimeout(retry);
       source?.close();
     };
-  }, [url, initial.sessionRoute]);
+  }, [url, tab]);
 
   // A watched session is what a reload must land back on: a re-keyed team's
   // lead id belongs to no session, so /s/<lead> would open nothing.
   const lead = (state?.watching?.kind === 'session' ? state.watching.id : state?.leadSessionId) ?? null;
+  const leadNow = useRef(lead);
+  leadNow.current = lead;
   useEffect(() => {
-    writeUrlState(view, agent, team, run, lead);
-  }, [view, agent, team, run, lead]);
+    if (page === 'sessions' || inFlight.current > 0) return;
+    writeUrlState(view, agent, team, run, route.current ?? lead);
+  }, [view, agent, team, run, lead, page, urlTick]);
+
+  const move = useCallback(async (id: string, push: boolean): Promise<SwitchOutcome> => {
+    inFlight.current += 1;
+    try {
+      const res = await postJson(`/api/select-session/${encodeURIComponent(id)}`, { tab });
+      if (!res.ok) return res.status === 404 ? 'gone' : 'failed';
+      route.current = id;
+      setArriving(id);
+      if (push) pushPath(`/s/${encodeURIComponent(id)}${window.location.search}`);
+      return 'ok';
+    } catch {
+      return 'failed';
+    } finally {
+      inFlight.current -= 1;
+      setUrlTick((n) => n + 1);
+    }
+  }, [tab]);
+
+  const switchTo = useCallback((id: string) => move(id, true), [move]);
+
+  // The ack comes before the frame, so the sessions page stays up until the
+  // console behind it shows what was picked. Going back to the list meanwhile
+  // drops the arrival, or the late frame would close the page again.
+  useEffect(() => {
+    if (arriving === null || !state || state.switching) return;
+    if (state.watching?.kind !== 'session' || state.watching.id !== arriving) return;
+    setArriving(null);
+    setPage('console');
+  }, [arriving, state]);
+
+  const openSessions = useCallback(() => {
+    pushPath(SESSIONS_PATH);
+    setArriving(null);
+    setPage('sessions');
+  }, []);
+
+  const closeSessions = useCallback(() => {
+    const id = route.current ?? leadNow.current;
+    pushPath(id ? `/s/${encodeURIComponent(id)}` : '/');
+    setPage('console');
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => {
+      if (window.location.pathname === SESSIONS_PATH) {
+        setArriving(null);
+        setPage('sessions');
+        return;
+      }
+      setPage('console');
+      const shown = route.current ?? leadNow.current;
+      const id = readSessionRoute(window.location.pathname);
+      // `move` ends by rewriting the URL from `route`, which on a refusal still
+      // names the session on screen.
+      if (id && id !== shown) void move(id, false);
+      else setUrlTick((n) => n + 1);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [move]);
 
   return {
     state,
@@ -369,5 +469,9 @@ export function useTeamState(url = '/stream'): TeamStateStore {
     setWidth,
     openDiff,
     setOpenDiff,
+    page,
+    switchTo,
+    openSessions,
+    closeSessions,
   };
 }

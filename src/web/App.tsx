@@ -18,6 +18,7 @@ import { CastContext } from './state/useCast';
 import { useKeyboard } from './state/useKeyboard';
 import { SettingsContext, useSettings } from './state/useSettings';
 import { useSpendSamples } from './state/useSpendSamples';
+import { SwitchContext } from './state/useSwitch';
 import { DiffContext, useTeamState } from './state/useTeamState';
 import { WatchContext } from './state/useWatch';
 import { Comms } from './views/Comms';
@@ -145,6 +146,11 @@ export function App() {
   const watchState = useMemo(
     () => ({ dismissed, requestStopWatching: () => setPendingDismiss(true), watchAgain }),
     [dismissed, watchAgain],
+  );
+
+  const switchState = useMemo(
+    () => ({ switchTo: store.switchTo, openSessions: store.openSessions }),
+    [store.switchTo, store.openSessions],
   );
 
   // The launcher announces a new team at a console that is already running for
@@ -327,6 +333,7 @@ export function App() {
       <>
       <SettingsContext.Provider value={appearance.settings}>
       <WatchContext.Provider value={watchState}>
+      <SwitchContext.Provider value={switchState}>
       <div className="console" style={appearance.vars} data-motion={appearance.settings.motion ? 'on' : 'off'}>
         <Workflow
           run={run}
@@ -353,6 +360,7 @@ export function App() {
           onDeclined={focusComposer}
         />
       </div>
+      </SwitchContext.Provider>
       </WatchContext.Provider>
       </SettingsContext.Provider>
       {splash}
@@ -367,6 +375,7 @@ export function App() {
     <CastContext.Provider value={cast}>
     <DiffContext.Provider value={store.setOpenDiff}>
     <WatchContext.Provider value={watchState}>
+    <SwitchContext.Provider value={switchState}>
     <PendingQuestionsContext.Provider value={pendingQuestions}>
     <div
       className="console"
@@ -390,7 +399,7 @@ export function App() {
         {nothingLive ? (
           <NoSessions
             others={elsewhere}
-            onSwitchTo={(id) => void postJson(`/api/select-session/${encodeURIComponent(id)}`)}
+            onSwitchTo={(id) => void store.switchTo(id)}
           />
         ) : dismissed ? (
           <LeftSession
@@ -400,7 +409,7 @@ export function App() {
             elsewhere={elsewhere}
             onWatchAgain={watchState.watchAgain}
             onEndForReal={endForReal}
-            onSwitchTo={(id) => void postJson(`/api/select-session/${encodeURIComponent(id)}`)}
+            onSwitchTo={(id) => void store.switchTo(id)}
           />
         ) : (
         <>
@@ -547,6 +556,7 @@ export function App() {
       <Panel agents={state.agents} focusedAgent={store.agent} onFocusAgent={store.setAgent} />
     </div>
     </PendingQuestionsContext.Provider>
+    </SwitchContext.Provider>
     </WatchContext.Provider>
     </DiffContext.Provider>
     </CastContext.Provider>

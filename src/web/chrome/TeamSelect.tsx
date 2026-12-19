@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { SessionRow } from '../../shared/domain';
-import { postJson } from '../api';
 import { diffStat, shortPath } from '../format';
+import { useSwitch } from '../state/useSwitch';
 import { useWatch } from '../state/useWatch';
 
 // Derived, not chosen: 2 border + 12 padding + 120.03 ("session-" + 8 hex at the
@@ -149,6 +149,7 @@ export interface TeamSelectProps {
 
 export function TeamSelect({ current, sessionName, mode, open, onOpenChange, switching, sessions }: TeamSelectProps) {
   const watch = useWatch();
+  const { switchTo } = useSwitch();
   const [cursor, setCursor] = useState(0);
   const [mark, setMark] = useState<Mark | null>(null);
   const [picked, setPicked] = useState(readStoredFolder);
@@ -229,21 +230,9 @@ export function TeamSelect({ current, sessionName, mode, open, onOpenChange, swi
       return;
     }
     setMark({ kind: 'switching', id: row.id, ...(row.team ? { team: row.team } : {}) });
-    postJson(`/api/select-session/${encodeURIComponent(row.id)}`)
-      .then((res) => {
-        if (!res.ok) {
-          setMark({ kind: res.status === 404 ? 'gone' : 'failed', id: row.id });
-          return;
-        }
-        // The path is the one durable selection (useTeamState.writeUrlState);
-        // a reload lands back here. No page load: the frame is already moving.
-        try {
-          window.history.pushState(null, '', `/s/${encodeURIComponent(row.id)}`);
-        } catch {
-          // The switch has landed server-side regardless.
-        }
-      })
-      .catch(() => setMark({ kind: 'failed', id: row.id }));
+    void switchTo(row.id).then((outcome) => {
+      if (outcome !== 'ok') setMark({ kind: outcome, id: row.id });
+    });
   }
 
   const runOf = (r: SessionRow) => (r.members < 2 ? r.workflow : undefined);

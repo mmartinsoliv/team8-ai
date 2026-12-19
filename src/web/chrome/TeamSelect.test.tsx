@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 import { FIXTURE_NOW, sampleSessions } from '../test/state-fixture';
+import { SwitchContext, type SwitchOutcome } from '../state/useSwitch';
 import { WatchContext, type WatchState } from '../state/useWatch';
 import { TeamSelect, type TeamSelectProps } from './TeamSelect';
 
@@ -13,18 +14,16 @@ afterEach(cleanup);
 
 const SESSIONS = sampleSessions();
 const B5 = 'b5129c7b-a009-4de3-9a42-4664d1214f39';
-const SELECT = (id: string) => [
-  `/api/select-session/${id}`,
-  { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' },
-];
 
 let fetchMock: ReturnType<typeof vi.fn>;
-let pushState: ReturnType<typeof vi.spyOn>;
+let switchTo: Mock<(id: string) => Promise<SwitchOutcome>>;
+const openSessions = vi.fn();
 
 beforeEach(() => {
   fetchMock = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
   vi.stubGlobal('fetch', fetchMock);
-  pushState = vi.spyOn(window.history, 'pushState');
+  switchTo = vi.fn((_id: string) => Promise.resolve<SwitchOutcome>('ok'));
+  openSessions.mockClear();
   localStorage.clear();
 });
 
@@ -42,9 +41,11 @@ function renderSelect(props: Partial<TeamSelectProps> = {}, watch: Partial<Watch
   const watchValue: WatchState = { dismissed: false, requestStopWatching: vi.fn(), watchAgain: vi.fn(), ...watch };
   function Harness({ extra }: { extra: Partial<TeamSelectProps> }) {
     return (
-      <WatchContext.Provider value={watchValue}>
-        <TeamSelect {...all} {...extra} />
-      </WatchContext.Provider>
+      <SwitchContext.Provider value={{ switchTo, openSessions }}>
+        <WatchContext.Provider value={watchValue}>
+          <TeamSelect {...all} {...extra} />
+        </WatchContext.Provider>
+      </SwitchContext.Provider>
     );
   }
   const view = render(<Harness extra={{}} />);
@@ -101,13 +102,12 @@ it('switches folder on a pick, remembers it, and ignores a remembered folder wit
   expect(screen.getByTestId('folder-chip')).toHaveTextContent('octo');
 });
 
-it('switches any row through select-session and rewrites the URL on 200', async () => {
+it('switches any row through the shared switch, marking it meanwhile', () => {
   renderSelect();
   fireEvent.click(screen.getByText('session-b5129c7b'));
-  expect(fetchMock).toHaveBeenCalledWith(...SELECT(B5));
+  expect(switchTo).toHaveBeenCalledWith(B5);
   const row = screen.getByText('session-b5129c7b').closest('[role="option"]') as HTMLElement;
   expect(within(row).getByTestId('team-mark')).toHaveTextContent('switching…');
-  await vi.waitFor(() => expect(pushState).toHaveBeenCalledWith(null, '', `/s/${B5}`));
 });
 
 it('closes once the frame names the target: the session id for a bare row, the directory for a team', () => {
@@ -128,12 +128,14 @@ it('closes once the frame names the target: the session id for a bare row, the d
   expect(team.onOpenChange).toHaveBeenCalledWith(false);
 });
 
-it('marks a row gone on 404 and failed on any other error, and does not touch the URL', async () => {
-  fetchMock.mockImplementationOnce(() => Promise.resolve(new Response('{}', { status: 404 })));
+it.each([
+  ['gone', 'gone'],
+  ['failed', 'switch failed'],
+] as const)('marks a row when the switch comes back %s', async (outcome, text) => {
+  switchTo.mockResolvedValueOnce(outcome);
   renderSelect();
   fireEvent.click(screen.getByText('session-b5129c7b'));
-  expect(await screen.findByText('gone')).toBeTruthy();
-  expect(pushState).not.toHaveBeenCalled();
+  expect(await screen.findByText(text)).toBeTruthy();
 });
 
 it('re-selecting the current session resumes watching and closes', () => {
@@ -142,7 +144,7 @@ it('re-selecting the current session resumes watching and closes', () => {
   fireEvent.click(screen.getByText('agents-team-console-design'));
   expect(watchAgain).toHaveBeenCalled();
   expect(onOpenChange).toHaveBeenCalledWith(false);
-  expect(fetchMock).not.toHaveBeenCalled();
+  expect(switchTo).not.toHaveBeenCalled();
 });
 
 it('walks the rows with the arrow keys, opens on Enter and a new tab on ⌘Enter', () => {
@@ -153,7 +155,7 @@ it('walks the rows with the arrow keys, opens on Enter and a new tab on ⌘Enter
   fireEvent.keyDown(list, { key: 'Enter', metaKey: true });
   expect(open).toHaveBeenCalledWith(`/s/${B5}`, '_blank');
   fireEvent.keyDown(list, { key: 'Enter' });
-  expect(fetchMock).toHaveBeenCalledWith(...SELECT(B5));
+  expect(switchTo).toHaveBeenCalledWith(B5);
 });
 
 it('reads working / at prompt / N subagents in the state cell, with a live glyph for busy rows', () => {

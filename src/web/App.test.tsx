@@ -363,7 +363,7 @@ it('does not auto-switch when a /s/:sessionId route is on the URL', () => {
 
   // The route asks the stream for its session; no select is posted.
   expect(selects(fetchMock)).toEqual([]);
-  expect(MockEventSource.last().url).toBe('/stream?session=abc12345');
+  expect(MockEventSource.last().url).toMatch(/^\/stream\?session=abc12345&tab=[a-z0-9]+$/);
 });
 
 it('shows the nothing-live screen when the frame has no sessions and no agents', () => {
@@ -690,7 +690,9 @@ it('lists the other live sessions on the machine and switches to one on click', 
   ]);
   fireEvent.click(rows[1]);
 
-  expect(fetchMock).toHaveBeenLastCalledWith(`/api/select-session/${B5}`, POST);
+  const [path, init] = fetchMock.mock.calls.at(-1)!;
+  expect(path).toBe(`/api/select-session/${B5}`);
+  expect(JSON.parse(String(init?.body))).toEqual({ tab: expect.any(String) });
 });
 
 // Workflow mode replaces the whole shell, not the body: `RUN` in place of
@@ -1071,7 +1073,7 @@ it('streams the session from a /s/:sessionId URL and takes its mode from the ros
   // soloState() builds.
   act(() => MockEventSource.last().emit('snapshot', sampleTeamState()));
 
-  expect(MockEventSource.last().url).toBe('/stream?session=abc12345');
+  expect(MockEventSource.last().url).toMatch(/^\/stream\?session=abc12345&tab=[a-z0-9]+$/);
 
   const tabs = await screen.findAllByRole('tab');
   expect(tabs.map((t) => t.textContent)).toEqual([

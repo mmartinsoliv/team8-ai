@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Diff, TeamState } from '../../shared/domain';
 import { MockEventSource, installMockEventSource } from '../test/mockEventSource';
@@ -23,6 +23,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // A hook left mounted still answers the next test's popstate.
+  cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -31,7 +33,7 @@ it('asks the stream for the session a /s/ route names', () => {
   window.history.replaceState(null, '', '/s/abc12345');
   try {
     renderHook(() => useTeamState());
-    expect(MockEventSource.last().url).toBe('/stream?session=abc12345');
+    expect(MockEventSource.last().url).toMatch(/^\/stream\?session=abc12345&tab=[a-z0-9]+$/);
   } finally {
     window.history.replaceState(null, '', '/');
   }
@@ -39,7 +41,7 @@ it('asks the stream for the session a /s/ route names', () => {
 
 it('opens /stream, lands the snapshot, then applies state updates', () => {
   const { result } = renderHook(() => useTeamState());
-  expect(MockEventSource.last().url).toBe('/stream');
+  expect(MockEventSource.last().url).toMatch(/^\/stream\?tab=[a-z0-9]+$/);
   expect(result.current.state).toBeNull();
 
   act(() => MockEventSource.last().emit('snapshot', sampleTeamState()));
@@ -523,5 +525,129 @@ describe('parseWidths', () => {
     const { result } = renderHook(() => useTeamState());
     act(() => result.current.setWidth('probe-alpha', 500));
     expect(parseWidths(window.localStorage.getItem(WIDTHS_KEY))).toEqual({ 'probe-alpha': 500 });
+  });
+});
+
+describe('switching sessions', () => {
+  const streamed = () => new URLSearchParams(MockEventSource.last().url.split('?')[1]);
+  const frame = (id: string, extra: Partial<TeamState> = {}): TeamState => ({
+    ...sampleTeamState(), switching: false, watching: { kind: 'session', id }, ...extra,
+  });
+  let fetchMock: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    fetchMock = vi.fn(() => Promise.resolve(new Response('{}', { status: 200 })));
+    vi.stubGlobal('fetch', fetchMock);
+    window.history.replaceState(null, '', '/s/session-a?view=wall');
+  });
+
+  it('names its own tab on the switch, and pushes the new session', async () => {
+    const { result } = renderHook(() => useTeamState());
+    act(() => MockEventSource.last().emit('snapshot', frame('session-a')));
+    const before = window.history.length;
+
+    await act(async () => expect(await result.current.switchTo('session-b')).toBe('ok'));
+
+    const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(path).toBe('/api/select-session/session-b');
+    expect(JSON.parse(String(init.body))).toEqual({ tab: streamed().get('tab') });
+    expect(window.location.pathname).toBe('/s/session-b');
+    expect(window.history.length).toBe(before + 1);
+  });
+
+  it('does not touch the URL for a frame that beats the ack, or Back would skip the old session', async () => {
+    let ack: (r: Response) => void = () => {};
+    fetchMock.mockImplementation(() => new Promise<Response>((r) => { ack = r; }));
+    window.history.replaceState(null, '', '/');
+    const { result } = renderHook(() => useTeamState());
+    act(() => MockEventSource.last().emit('snapshot', frame('session-a')));
+    expect(window.location.pathname).toBe('/s/session-a');
+
+    let outcome: Promise<unknown> = Promise.resolve();
+    act(() => { outcome = result.current.switchTo('session-b'); });
+    act(() => MockEventSource.last().emit('state', frame('session-b')));
+    expect(window.location.pathname).toBe('/s/session-a');
+
+    await act(async () => { ack(new Response('{}', { status: 200 })); await outcome; });
+    expect(window.location.pathname).toBe('/s/session-b');
+  });
+
+  it('reports a refusal and stays put', async () => {
+    const { result } = renderHook(() => useTeamState());
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 404 }));
+    await act(async () => expect(await result.current.switchTo('session-b')).toBe('gone'));
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 409 }));
+    await act(async () => expect(await result.current.switchTo('session-b')).toBe('failed'));
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => expect(await result.current.switchTo('session-b')).toBe('failed'));
+    expect(window.location.pathname).toBe('/s/session-a');
+  });
+
+  it('reconnects to the session on screen, not the one the page loaded on', async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useTeamState());
+    expect(streamed().get('session')).toBe('session-a');
+    await act(async () => { await result.current.switchTo('session-b'); });
+    act(() => MockEventSource.last().emitError());
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(MockEventSource.instances).toHaveLength(2);
+    expect(streamed().get('session')).toBe('session-b');
+  });
+
+  it('follows Back to another session, and restores the URL when that one is gone', async () => {
+    const { result } = renderHook(() => useTeamState());
+    act(() => MockEventSource.last().emit('snapshot', frame('session-a')));
+    await act(async () => { await result.current.switchTo('session-b'); });
+    fetchMock.mockClear();
+
+    window.history.replaceState(null, '', '/s/session-a');
+    await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/select-session/session-a');
+    expect(window.location.pathname).toBe('/s/session-a');
+
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 404 }));
+    window.history.replaceState(null, '', '/s/session-z');
+    await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
+    await waitFor(() => expect(window.location.pathname).toBe('/s/session-a'));
+  });
+
+  it('opens the sessions page, leaves the URL alone there, and returns once the picked session lands', async () => {
+    const { result } = renderHook(() => useTeamState());
+    act(() => MockEventSource.last().emit('snapshot', frame('session-a')));
+    act(() => result.current.openSessions());
+    expect(result.current.page).toBe('sessions');
+    act(() => MockEventSource.last().emit('state', frame('session-a', { teamName: 'other' })));
+    expect(window.location.pathname).toBe('/sessions');
+
+    await act(async () => { await result.current.switchTo('session-b'); });
+    expect(result.current.page).toBe('sessions');
+    act(() => MockEventSource.last().emit('state', frame('session-b', { switching: true })));
+    expect(result.current.page).toBe('sessions');
+    act(() => MockEventSource.last().emit('state', frame('session-b')));
+    expect(result.current.page).toBe('console');
+    expect(window.location.pathname).toBe('/s/session-b');
+  });
+
+  it('stays on the list when Back reopens it before the picked session lands', async () => {
+    const { result } = renderHook(() => useTeamState());
+    act(() => MockEventSource.last().emit('snapshot', frame('session-a')));
+    act(() => result.current.openSessions());
+    await act(async () => { await result.current.switchTo('session-b'); });
+
+    window.history.replaceState(null, '', '/sessions');
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+    act(() => MockEventSource.last().emit('state', frame('session-b')));
+    expect(result.current.page).toBe('sessions');
+    expect(window.location.pathname).toBe('/sessions');
+  });
+
+  it('starts on the sessions page from its URL, and closing it goes back to the session', () => {
+    window.history.replaceState(null, '', '/sessions');
+    const { result } = renderHook(() => useTeamState());
+    expect(result.current.page).toBe('sessions');
+    act(() => MockEventSource.last().emit('snapshot', frame('session-a')));
+    expect(window.location.pathname).toBe('/sessions');
+    act(() => result.current.closeSessions());
+    expect(result.current.page).toBe('console');
+    expect(window.location.pathname).toBe('/s/session-a');
   });
 });
