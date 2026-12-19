@@ -46,8 +46,8 @@ async function follow(harness: Harness, key: string | undefined, marker?: Resume
   return { feed, said, readNow };
 }
 
-const arrives = (said: () => string[], texts: string[]) =>
-  vi.waitFor(() => expect(said()).toEqual(texts), { timeout: 5000, interval: 25 });
+const arrives = (said: () => string[], texts: string[], timeout = 5000) =>
+  vi.waitFor(() => expect(said()).toEqual(texts), { timeout, interval: 25 });
 
 /** What every adapter has to get right, whatever its files look like. */
 export function harnessContract(name: string, open: () => Promise<HarnessWorld>): void {
@@ -135,6 +135,7 @@ export function harnessContract(name: string, open: () => Promise<HarnessWorld>)
           await readNow();
           expect(said()).toEqual(['said one', 'said two', 'said three']);
           await feed.load();
+          // Only that an unknown agent does not throw.
           await feed.activity('nobody');
           expect(said()).toEqual(['said one', 'said two', 'said three']);
         } finally {
@@ -175,8 +176,8 @@ export function harnessContract(name: string, open: () => Promise<HarnessWorld>)
         const second = await follow(harness, key, marker);
         try {
           expect(second.said()).toEqual(['said two']);
-          // A feed that did not stop would read it when asked, or by itself
-          // within this wait, which is longer than any adapter polls.
+          // A feed that did not stop would read it when asked. The wait is for
+          // one whose poll or watcher outlived it.
           await first.feed.load();
           await first.readNow();
           await new Promise((r) => setTimeout(r, 400));
@@ -187,8 +188,26 @@ export function harnessContract(name: string, open: () => Promise<HarnessWorld>)
         }
       }));
 
-    it('opens with nothing to show', () =>
-      inWorld(async ({ harness }) => {
+    it('waits for a session with nothing on disk yet', () =>
+      inWorld(async ({ harness, live, write, record }) => {
+        // Another session, so the folder `write` appends in exists.
+        await live();
+        const key = sessionKey(harness.info.id, 'later');
+        expect((await harness.look().resolve(key)).known).toBe(false);
+        const { feed, said } = await follow(harness, key);
+        try {
+          expect(said()).toEqual([]);
+          await write(key, record('said one'));
+          // Longer than Claude's 5 s sweep, which finds a file its watcher missed.
+          await arrives(said, ['said one'], 10_000);
+        } finally {
+          feed.close();
+        }
+      }), 15_000);
+
+    it('opens with nothing to show, though a session is running', () =>
+      inWorld(async ({ harness, live, write, record }) => {
+        await write(await live(), record('said one'));
         const { feed, said } = await follow(harness, undefined);
         expect(said()).toEqual([]);
         feed.close();

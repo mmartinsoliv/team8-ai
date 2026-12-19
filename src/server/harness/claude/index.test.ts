@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { AgentUsageTotals, TranscriptPayload } from '../../project';
+import type { EventSink } from '../contract';
 import { harnessContract } from '../contract.testkit';
 import { createClaudeHarness } from './index';
 
@@ -289,6 +291,62 @@ it('reports the team a console started on nothing sees formed, and the real lead
     await vi.waitFor(() => expect(changes).toEqual([{ team: 'session-formed', session: 'no-such-session' }, { session: LIVE }]), { timeout: 5000 });
   } finally {
     feed.close();
+    await w.close();
+  }
+});
+
+it('stays on a session without a team when an unrelated team forms', async () => {
+  const w = await world();
+  const changes: { team?: string; session: string }[] = [];
+  const sink: EventSink = { append: (kind, payload) => ({ seq: 0, ts: 0, kind, payload }), replay: () => [] };
+  try {
+    await w.live();
+    const feed = w.harness.open(await w.harness.look().resolve(LIVE), sink, { onTarget: (t) => changes.push(t) });
+    try {
+      await feed.load();
+      await putTeam(w.dir, 'session-other', 'another-lead');
+      await feed.load();
+      expect(changes).toEqual([]);
+    } finally {
+      feed.close();
+    }
+  } finally {
+    await w.close();
+  }
+});
+
+it('keeps counting the spend from before a reopen', async () => {
+  const w = await world();
+  const totals: (AgentUsageTotals | undefined)[] = [];
+  const sink: EventSink = {
+    append(kind, payload) {
+      if (kind === 'transcript') totals.push((payload as TranscriptPayload).totals);
+      return { seq: 0, ts: 0, kind, payload };
+    },
+    replay: () => [],
+  };
+  const spend = (id: string, input_tokens: number) =>
+    w.write(LIVE, `${JSON.stringify({
+      type: 'assistant', uuid: randomUUID(), timestamp: new Date().toISOString(), cwd: CWD,
+      message: { id, role: 'assistant', model: 'm', usage: { input_tokens, output_tokens: 1 }, content: [{ type: 'text', text: id }] },
+    })}\n`);
+  try {
+    await w.live();
+    const target = await w.harness.look().resolve(LIVE);
+    await spend('one', 10);
+    const first = w.harness.open(target, sink);
+    await first.load();
+    const marker = first.close();
+    expect(totals.at(-1)?.tokens).toBe(11);
+    await spend('two', 20);
+    const second = w.harness.open(target, sink, { marker });
+    try {
+      await second.load();
+      expect(totals.at(-1)?.tokens).toBe(32);
+    } finally {
+      second.close();
+    }
+  } finally {
     await w.close();
   }
 });

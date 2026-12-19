@@ -74,7 +74,7 @@ export function fakeHarness(live: SessionRow[] = [], past: PastSession[] = [], d
       timer.unref();
       return {
         load: async () => read(),
-        activity: async () => read(),
+        activity: async (agent) => (agent === FAKE_AGENT ? read() : undefined),
         close: () => {
           closed = true;
           clearInterval(timer);

@@ -48,10 +48,17 @@ export interface LiveListing {
 
 export interface WorkflowScript { source: 'as-executed' | 'snapshot'; path: string; script: string }
 
-/** Where a feed writes, and what the target's log already holds: a deleted task is found by comparing. */
+/**
+ * Where a feed writes, and what the target's log already holds: a deleted task is found by comparing.
+ * A transcript record needs `uuid` and `timestamp`, or nothing is drawn for it.
+ */
 export type EventSink = Pick<Store, 'append' | 'replay'>;
 
-/** Where a feed stopped reading. Only the adapter that made it knows what is inside. */
+/**
+ * Where a feed stopped reading. Only the adapter that made it knows what is inside.
+ * It covers only what was in the sink when `close()` returned: a read still in
+ * flight is fenced off by the caller, so counting it would lose its records.
+ */
 export type ResumeMarker = unknown;
 
 export interface OpenOptions {
@@ -67,9 +74,15 @@ export interface OpenOptions {
 export interface Feed {
   /** Reads the history; resolves when it is in the sink. */
   load(): Promise<void>;
-  /** Reads that agent now: a hook is proof it just did something. An unknown agent is a no-op. */
+  /**
+   * Reads that agent now: a hook is proof it just did something. Resolves once
+   * that read, and any already running, is in the sink. An unknown agent is a no-op.
+   */
   activity(agent: string): Promise<void>;
-  /** Stops. Work in flight may still write, so a caller that moves on fences its sink. */
+  /**
+   * Stops. Work in flight may still write, so a caller that moves on fences its
+   * sink. `load` and `activity` still resolve afterwards, and read nothing new.
+   */
   close(): ResumeMarker;
 }
 
@@ -89,7 +102,11 @@ export interface Harness {
   look(): Look;
   /** What a console shows at start. A named team comes first, and may not be written yet. */
   initial(asked: { team?: string; session?: string }): Promise<SessionTarget | undefined>;
-  /** Follows `target`. Without one, waits for the first team formed from now on. */
+  /**
+   * Follows `target`, waiting for its files when it is not `known` yet. Without
+   * a target, waits for the first team formed from now on; an adapter without
+   * teams shows nothing.
+   */
   open(target: SessionTarget | undefined, sink: EventSink, options?: OpenOptions): Feed;
   /** A run's script. `known` are the runs already shown: `runId` comes from the browser. */
   workflowScript?(session: string, runId: string, known: ReadonlySet<string>): Promise<WorkflowScript | null>;
