@@ -53,6 +53,8 @@ let shutdowns: number;
 let selectCalls: string[];
 let selectOutcome: (name: string) => SelectTeamOutcome;
 let sessionCalls: string[];
+/** The tab id each session select carried. */
+let sessionTabs: (string | undefined)[];
 let sessionOutcome: (sessionId: string) => SelectTeamOutcome;
 /** What `/api/line` can resolve, keyed `agent|id`. A miss is a dropped record. */
 let lineTexts: Record<string, string>;
@@ -71,6 +73,7 @@ async function boot(readOnly: boolean, webDist?: string): Promise<{ server: Serv
   selectCalls = [];
   selectOutcome = () => ({ ok: true, changed: true });
   sessionCalls = [];
+  sessionTabs = [];
   sessionOutcome = () => ({ ok: true, changed: true });
   lineTexts = {};
   workflowScripts = {};
@@ -97,8 +100,9 @@ async function boot(readOnly: boolean, webDist?: string): Promise<{ server: Serv
       selectCalls.push(name);
       return Promise.resolve(selectOutcome(name));
     },
-    selectSession: (sessionId: string) => {
+    selectSession: (sessionId: string, tab?: string) => {
       sessionCalls.push(sessionId);
+      sessionTabs.push(tab);
       return Promise.resolve(sessionOutcome(sessionId));
     },
     generateBrief: (sessionId: string) => {
@@ -750,6 +754,38 @@ describe('the team selector', () => {
       expect(sessionCalls).toEqual(['8f2a1c00-3206-455b-aaf6-a5a81ad1e283']);
       expect(selectCalls).toEqual([]);
     } finally {
+      await shutdown(server);
+    }
+  });
+
+  it('hands the tab id over with a session select, and drops one that is not a safe segment', async () => {
+    const { server, url } = await boot(false);
+    try {
+      const id = 'b5129c7b-1f0a-4a2e-9b3c-6d5e4f3a2b1c';
+      await post(`${url}/api/select-session/${id}`, { tab: 'tab-1' });
+      await post(`${url}/api/select-session/${id}`, { tab: '../../etc' });
+      await post(`${url}/api/select-session/${id}`, { tab: 7 });
+      await post(`${url}/api/select-session/${id}`);
+      expect(sessionTabs).toEqual(['tab-1', undefined, undefined, undefined]);
+    } finally {
+      await shutdown(server);
+    }
+  });
+
+  it('tags a stream with its tab id, and drops one that is not a safe segment', async () => {
+    const { server, url } = await boot(false);
+    const abort = new AbortController();
+    try {
+      const open = (query: string) => fetch(`${url}/stream?${query}`, { signal: abort.signal });
+      expect((await open('session=s-1&tab=tab-1')).status).toBe(200);
+      expect((await open(`session=s-1&tab=${encodeURIComponent('../../etc')}`)).status).toBe(200);
+      expect((await open('')).status).toBe(200);
+      expect(hub.release(() => false).map((r) => {
+        r.res.end();
+        return r.who;
+      })).toEqual([{ session: 's-1', tab: 'tab-1' }, { session: 's-1' }, {}]);
+    } finally {
+      abort.abort();
       await shutdown(server);
     }
   });

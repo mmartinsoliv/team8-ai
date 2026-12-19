@@ -1412,9 +1412,13 @@ export async function main(argv: string[]): Promise<number> {
         mode: modeOf(state.agents.length, workflows),
         workflows,
         build,
-        watching,
+        // Its own session, not the main console's: the tab writes its URL and
+        // marks its picker row from these.
+        watching: { kind: 'session', id: sessionId },
         leadReachable: false,
-        ...(liveRows ? { sessions: liveRows } : {}),
+        ...(liveRows
+          ? { sessions: liveRows.map((r) => ({ ...r, current: r.id === sessionId || (team !== undefined && r.team === team.name) })) }
+          : {}),
       };
     };
     const secHub = createStream(snapshot);
@@ -1454,7 +1458,11 @@ export async function main(argv: string[]): Promise<number> {
     }
     return pending;
   };
-  const showing = (sessionId: string): boolean => sessionId === leadSessionId || sessionId === currentSession;
+  const showing = (sessionId: string): boolean =>
+    sessionId === leadSessionId ||
+    sessionId === currentSession ||
+    // A re-keyed team's config names a lead id no tab ever asks for.
+    (watching.kind === 'session' && watching.id === sessionId);
   const streamFor = async (sessionId: string): Promise<StreamHub | null> => {
     if (showing(sessionId)) return hub;
     // The first tab takes the console; the ones after it read along.
@@ -1465,27 +1473,42 @@ export async function main(argv: string[]): Promise<number> {
     }
     return (await secondaryFor(sessionId))?.hub ?? null;
   };
-  /**
-   * After the console moved to `target`: the tabs that asked for another
-   * session leave the main hub for a secondary of their own, and the tabs
-   * that were reading `target` as a secondary join the main hub, controls and
-   * all. Clients are handed over on their open sockets, so no tab reconnects
-   * and none can race the move by asking for the console back.
-   */
-  const rehome = async (target: string): Promise<void> => {
-    const strays = hub.release((tag) => tag === undefined || tag === target);
-    const promoted = secondaries.get(target);
-    if (promoted) {
-      secondaries.delete(target);
-      const sec = await promoted.catch(() => null);
-      if (sec) {
-        for (const { res, tag } of sec.hub.release(() => false)) hub.adopt(res, tag);
-        sec.close();
-      }
+  /** Puts the tab that asked for `sessionId` on the main hub, wherever it was reading from. */
+  const claimTab = async (tab: string, sessionId: string): Promise<void> => {
+    if (hub.retag(tab, sessionId)) return;
+    for (const pending of [...secondaries.values()]) {
+      const sec = await pending.catch(() => null);
+      const [mine] = sec?.hub.release((who) => who.tab !== tab) ?? [];
+      if (!mine) continue;
+      hub.adopt(mine.res, { session: sessionId, tab });
+      return;
     }
-    for (const { res, tag } of strays) {
-      const sec = tag === undefined ? null : await secondaryFor(tag).catch(() => null);
-      if (sec) sec.hub.adopt(res, tag);
+  };
+  /**
+   * After the console moved to `target`: the tab that asked comes along, the
+   * tabs on another session leave the main hub for a secondary of their own,
+   * and the tabs that were reading `target` as a secondary join the main hub,
+   * controls and all. Clients are handed over on their open sockets, so no tab
+   * reconnects and none can race the move by asking for the console back.
+   * `asked` is the id the operator picked, which for a re-keyed team is not the
+   * lead id its config carries.
+   */
+  const rehome = async (target: string, asked = target, tab?: string): Promise<void> => {
+    // First, or the tab that asked is released with the ones that did not.
+    if (tab) await claimTab(tab, asked);
+    const strays = hub.release((who) => who.session === undefined || who.session === target || who.session === asked);
+    for (const id of new Set([target, asked])) {
+      const promoted = secondaries.get(id);
+      if (!promoted) continue;
+      secondaries.delete(id);
+      const sec = await promoted.catch(() => null);
+      if (!sec) continue;
+      for (const { res, who } of sec.hub.release(() => false)) hub.adopt(res, who);
+      sec.close();
+    }
+    for (const { res, who } of strays) {
+      const sec = who.session === undefined ? null : await secondaryFor(who.session).catch(() => null);
+      if (sec) sec.hub.adopt(res, who);
       else res.end();
     }
   };
@@ -1516,7 +1539,7 @@ export async function main(argv: string[]): Promise<number> {
    * ingest: its mtime marks alone would make the new team's config.json look
    * already-seen, and the sweep would skip it forever.
    */
-  const retarget = async (team: string, lead: string): Promise<void> => {
+  const retarget = async (team: string, lead: string, asked?: string, tab?: string): Promise<void> => {
     // Tells the picker a switch is loading, so it shuts instead of offering a
     // pick the select route would refuse.
     hub.publish();
@@ -1536,7 +1559,7 @@ export async function main(argv: string[]): Promise<number> {
     // — which is also what http.ts's team() reads, so a control request racing
     // that window would throw inside sendToInbox's name guard.
     await ingest.sweep();
-    await rehome(lead);
+    await rehome(lead, asked, tab);
     hub.publish();
   };
 
@@ -1592,7 +1615,7 @@ export async function main(argv: string[]): Promise<number> {
    * already gets. `currentTeam` stays empty — there is no team to highlight in
    * the picker.
    */
-  const retargetSession = async (sessionId: string): Promise<void> => {
+  const retargetSession = async (sessionId: string, tab?: string): Promise<void> => {
     hub.publish();
     const gen = ++generation;
     carryByTarget.set(currentTeam || currentSession, ingest.close());
@@ -1606,7 +1629,7 @@ export async function main(argv: string[]): Promise<number> {
     // Not left to the follower's next tick: the header would name the session
     // by its id for up to FOLLOW_INTERVAL_MS after every switch.
     leadFacts = await leadFactsOf(sessionId);
-    await rehome(sessionId);
+    await rehome(sessionId, sessionId, tab);
     hub.publish();
   };
 
@@ -1628,10 +1651,10 @@ export async function main(argv: string[]): Promise<number> {
   const shows = (target: Target): boolean =>
     'team' in target ? target.team === currentTeam : currentTeam === '' && target.session === currentSession;
 
-  const moveTo = (target: Target): Promise<void> =>
-    'team' in target ? retarget(target.team, target.lead) : retargetSession(target.session);
+  const moveTo = (target: Target, asked?: string, tab?: string): Promise<void> =>
+    'team' in target ? retarget(target.team, target.lead, asked, tab) : retargetSession(target.session, tab);
 
-  const selectSession = async (sessionId: string): Promise<SelectTeamOutcome> => {
+  const selectSession = async (sessionId: string, tab?: string): Promise<SelectTeamOutcome> => {
     if (switching) {
       return {
         ok: false,
@@ -1648,9 +1671,13 @@ export async function main(argv: string[]): Promise<number> {
       }
       watch({ kind: 'session', id: sessionId });
       const target: Target = team ? { team: team.name, lead: team.leadSessionId || sessionId } : { session: sessionId };
-      // Rebuilding what is already on screen would blank it for a whole sweep.
-      if (shows(target)) return { ok: true, changed: false };
-      await moveTo(target);
+      // Rebuilding what is already on screen would blank it for a whole sweep,
+      // but the tab that asked may still be reading another session.
+      if (shows(target)) {
+        if (tab) await claimTab(tab, sessionId);
+        return { ok: true, changed: false };
+      }
+      await moveTo(target, sessionId, tab);
       return { ok: true, changed: true };
     } finally {
       switching = false;
@@ -1795,7 +1822,7 @@ export async function main(argv: string[]): Promise<number> {
     switching = true;
     try {
       logInfo(`following ${'team' in target ? target.team : target.session}`);
-      await moveTo(target);
+      await moveTo(target, asked.kind === 'session' ? asked.id : undefined);
     } catch (err) {
       logError('follow', err);
     } finally {
