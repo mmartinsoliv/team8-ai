@@ -36,9 +36,16 @@ stop, or answer a permission prompt, without switching back to a terminal.
 
 ## Three modes, one screen
 
-What's running decides the mode. A bare session is subagents mode, two or more
-teammates make it a team, and a `Workflow` call gets its own mode with no
-roster at all.
+What's running decides the mode. Two or more teammates make a team, a `Workflow`
+call gets its own mode with no roster at all, and any other session opens in
+subagents mode.
+
+Every session, live or ended, carries a label naming the harness that runs it
+and the furthest mode it reached: `claude · teammates`, `claude · workflow`,
+`claude · subagents`, or `claude · solo` for one that never started an agent. It
+is the same label in the header, the picker and `/sessions`. When a batch was
+planned for another mode than the one it is running in, the row says so, as in
+`planned teammates`.
 
 ### Subagents mode
 
