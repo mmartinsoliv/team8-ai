@@ -11,6 +11,8 @@ import {
 import type { Agent, Subagent, SubagentTree, Task } from '../../shared/domain';
 import { wallOrder } from '../../shared/roster';
 import { AGENT_STATUS, DORMANT_OPACITY, isDormant } from '../../shared/status';
+import { AgentWhere } from '../components/AgentWhere';
+import { AgentWork } from '../components/AgentWork';
 import { Composer, RosterContext } from '../components/Composer';
 import { Elapsed, NowContext } from '../components/Elapsed';
 import { Portrait } from '../components/Portrait';
@@ -270,6 +272,9 @@ const Column = memo(function Column({
             <InFlight agent={agent} onOpen={onOpenMail} />
             <StopControlButton agent={agent} />
           </div>
+
+          {agent.work && <div style={LINE}><AgentWork work={agent.work} /></div>}
+          {agent.where && <div style={LINE}><AgentWhere where={agent.where} /></div>}
 
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
             <span

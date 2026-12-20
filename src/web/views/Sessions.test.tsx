@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import type { PastSession } from '../../shared/domain';
+import type { PastSession, SessionRow } from '../../shared/domain';
 import { HarnessesContext } from '../state/useHarnesses';
 import { useSettings } from '../state/useSettings';
 import { SwitchContext, type SwitchOutcome } from '../state/useSwitch';
@@ -283,4 +283,80 @@ it('says in LIVE that no live row matches while the listing is still out', async
   expect(screen.queryByText('no live session matches')).toBeNull();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ended' } });
   expect(within(screen.getByTestId('sessions-live')).getByText('no live session matches')).toBeInTheDocument();
+});
+
+const API = { key: 'K1', name: 'api', root: '/w/api', worktree: false };
+const API_TREE = { key: 'K1', name: 'api', root: '/w/api-tree', branch: 'feat', worktree: true };
+const WEB = { key: 'K2', name: 'web', root: '/w/web', worktree: false };
+const liveRow = (title: string, folder: string, repo?: SessionRow['repo']): SessionRow => ({
+  ...LIVE[0], id: `live-${title}`, title, folder, current: false, ...(repo ? { repo } : {}),
+});
+const REPO_LIVE = [liveRow('api main', '/w/api', API), liveRow('api tree', '/w/api-tree', API_TREE), liveRow('web live', '/w/web', WEB), liveRow('plain live', '/tmp/plain')];
+const repoPast = () => [
+  past(1, { title: 'api old', folder: '/w/api', repo: API }),
+  past(2, { title: 'web old', folder: '/w/web', repo: WEB }),
+  past(3, { title: 'loose old', folder: '/tmp/loose' }),
+];
+const repoSelect = () => screen.getByRole('combobox', { name: 'repository' });
+
+it('offers each repository once, worktrees together', async () => {
+  listing = repoPast();
+  await show({ live: REPO_LIVE, here: REPO_LIVE[0].id });
+  expect(within(repoSelect()).getAllByRole('option').map((o) => o.textContent)).toEqual(['all repositories', 'api', 'web']);
+});
+
+it('narrows live and ended sessions to one repository, and its worktrees come with it', async () => {
+  listing = repoPast();
+  await show({ live: REPO_LIVE, here: REPO_LIVE[0].id });
+  fireEvent.change(repoSelect(), { target: { value: 'K1' } });
+  expect(titles('sessions-live')).toEqual(['api main', 'api tree']);
+  expect(titles('sessions-ended')).toEqual(['api old']);
+});
+
+it('combines the repository with the search and the folder, and a clear puts everything back', async () => {
+  listing = repoPast();
+  await show({ live: REPO_LIVE, here: REPO_LIVE[0].id });
+  fireEvent.change(repoSelect(), { target: { value: 'K1' } });
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'tree' } });
+  expect(titles('sessions-live')).toEqual(['api tree']);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'folder' }), { target: { value: '/w/api' } });
+  expect(titles('sessions-live')).toEqual(['api main']);
+  fireEvent.change(screen.getByRole('combobox', { name: 'folder' }), { target: { value: '' } });
+  fireEvent.change(repoSelect(), { target: { value: '' } });
+  expect(titles('sessions-live')).toEqual(['api main', 'api tree', 'plain live', 'web live']);
+});
+
+it('still finds a session outside git by its folder', async () => {
+  listing = repoPast();
+  await show({ live: REPO_LIVE, here: REPO_LIVE[0].id });
+  fireEvent.change(screen.getByRole('combobox', { name: 'folder' }), { target: { value: '/tmp/plain' } });
+  expect(titles('sessions-live')).toEqual(['plain live']);
+});
+
+it('says when the filters leave nothing, and clears them on a click', async () => {
+  listing = repoPast();
+  await show({ live: REPO_LIVE, here: REPO_LIVE[0].id });
+  fireEvent.change(repoSelect(), { target: { value: 'K1' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'folder' }), { target: { value: '/w/web' } });
+  expect(screen.getByText('nothing matches these filters')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'clear filters' }));
+  expect(titles('sessions-live')).toHaveLength(4);
+  expect(screen.queryByText('nothing matches these filters')).toBeNull();
+});
+
+it('shows the repository on each row, marks a worktree, and the folder outside git', async () => {
+  listing = repoPast();
+  await show({ live: REPO_LIVE, here: REPO_LIVE[0].id });
+  const where = within(screen.getByTestId('sessions-live')).getAllByTestId('session-where').map((el) => el.textContent);
+  expect(where).toEqual(['api', 'api · worktree', 'plain', 'web']);
+});
+
+it('tells two repositories with one name apart by their path', async () => {
+  listing = [];
+  const twin = { key: 'K9', name: 'api', root: '/other/api', worktree: false };
+  await show({ live: [liveRow('a', '/w/api', API), liveRow('b', '/other/api', twin)], here: 'live-a' });
+  const labels = within(repoSelect()).getAllByRole('option').map((o) => o.textContent);
+  expect(labels.slice(1).every((l) => l?.includes('·'))).toBe(true);
+  expect(new Set(labels).size).toBe(labels.length);
 });

@@ -44,6 +44,38 @@ function renderTrace(props: Partial<Parameters<typeof Trace>[0]> = {}) {
 }
 
 describe('Trace lanes', () => {
+  it('draws what a subagent works on and where, marked inherited, and nothing for one that reports neither', () => {
+    renderTrace({
+      subagents: [
+        subagent({
+          work: { text: 'Look around the parser', source: 'dispatched' },
+          where: { folder: '/r/api', repo: { key: 'api', name: 'api', root: '/r/api', branch: 'main', worktree: false }, source: 'inherited', also: [] },
+        }),
+        subagent({ toolUseId: 'toolu_2', name: 'grepper', spawnIndex: 1 }),
+      ],
+    });
+    const [first] = screen.getAllByTestId('trace-lane');
+    expect(within(first).getByTestId('agent-work-text').textContent).toBe('Look around the parser');
+    expect(within(first).getByTestId('agent-where-repo').textContent).toBe('api:main');
+    expect(within(first).getByTestId('agent-where-inherited')).toBeTruthy();
+    expect(screen.queryAllByTestId('agent-work')).toHaveLength(1);
+    expect(screen.queryAllByTestId('agent-where')).toHaveLength(1);
+  });
+
+  it('does not repeat the name as work, and marks a folder outside git', () => {
+    renderTrace({
+      subagents: [
+        subagent({
+          name: 'look around',
+          work: { text: 'look around', source: 'dispatched' },
+          where: { folder: '/tmp/scratch/play', source: 'reported', also: [] },
+        }),
+      ],
+    });
+    expect(screen.queryByTestId('agent-work')).toBeNull();
+    expect(screen.getByTestId('agent-where-folder')).toBeTruthy();
+  });
+
   it('indents a nested lane 24px per depth level and steps its bar height and opacity down', () => {
     renderTrace({
       subagents: [

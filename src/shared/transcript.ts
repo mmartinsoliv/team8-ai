@@ -5,6 +5,8 @@ import type { Usage } from './usage';
 
 export interface TranscriptRecord {           // one parsed JSONL line, loosely typed
   type?: string; uuid?: string; timestamp?: string; isSidechain?: boolean;
+  /** The folder the harness says the agent was in when it wrote the record. */
+  cwd?: string;
   isApiErrorMessage?: boolean; agentId?: string; subtype?: string;
   compactMetadata?: { postTokens?: number };
   message?: { id?: string; model?: string; role?: string; usage?: Usage; content?: unknown };

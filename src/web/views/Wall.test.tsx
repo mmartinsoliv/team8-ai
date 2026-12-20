@@ -50,6 +50,20 @@ describe('Wall', () => {
     for (const column of columns) expect(column.style.width).toBe('366px');
   });
 
+  it('draws what an agent works on and where in its column header, and nothing for one that reports neither', () => {
+    const withBoth = agents.map((a) => a.name !== 'probe-alpha' ? a : {
+      ...a,
+      work: { text: 'Write the parser', source: 'task' as const, tool: 'Edit parser.ts' },
+      where: { folder: '/r/api', repo: { key: 'api', name: 'api', root: '/r/api', branch: 'main', worktree: false }, source: 'edited' as const, also: [] },
+    });
+    render(<Wall agents={withBoth} focused="probe-alpha" onFocus={vi.fn()} now={FIXTURE_NOW} />);
+    const alpha = screen.getAllByTestId('wall-column').find((c) => c.getAttribute('data-agent') === 'probe-alpha')!;
+    expect(within(alpha).getByTestId('agent-work-text').textContent).toBe('Write the parser');
+    expect(within(alpha).getByTestId('agent-where-repo').textContent).toBe('api:main');
+    expect(screen.queryAllByTestId('agent-work')).toHaveLength(1);
+    expect(screen.queryAllByTestId('agent-where')).toHaveLength(1);
+  });
+
   it('pins only the lead column', () => {
     renderWall();
     const columns = screen.getAllByTestId('wall-column');

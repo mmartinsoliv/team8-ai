@@ -3,6 +3,7 @@ import { WORKFLOW_BURN_SAMPLES } from './domain';
 import { addSplits, splitTok, type TokenSplit } from './cost';
 import type { TranscriptRecord } from './transcript';
 import type { Usage, UsageRecord } from './usage';
+import { emptyFacts, foldFacts, type WhereFacts } from './where';
 
 /**
  * What a workflow run actually spent, read from its agents' own transcripts at
@@ -46,10 +47,12 @@ interface Turn {
 export interface WorkflowUsageFold {
   /** agentId -> its billed turns, by message id. */
   agents: Map<string, Map<string, Turn>>;
+  /** agentId -> where its own records say it works. */
+  where: Map<string, WhereFacts>;
 }
 
 export function emptyWorkflowUsageFold(): WorkflowUsageFold {
-  return { agents: new Map() };
+  return { agents: new Map(), where: new Map() };
 }
 
 /** The agentId a workflow agent transcript is named for: `agent-<agentId>.jsonl`. */
@@ -71,6 +74,9 @@ export function foldWorkflowAgentRecords(
   agentId: string,
   records: readonly TranscriptRecord[],
 ): void {
+  const facts = fold.where.get(agentId) ?? emptyFacts();
+  fold.where.set(agentId, facts);
+  foldFacts(facts, records);
   let turns = fold.agents.get(agentId);
   if (!turns) {
     turns = new Map<string, Turn>();
@@ -148,6 +154,8 @@ export interface WorkflowAgentUsage {
    * already known, this is the sole source.
    */
   model?: string;
+  /** Absent until a record of its own says where it works. */
+  where?: WhereFacts;
 }
 
 /** What the ingest publishes for one run: per-agent totals, plus the run's burn. */
@@ -176,7 +184,15 @@ export function workflowUsageOf(runId: string, fold: WorkflowUsageFold): Workflo
     // model reports what it ended on, which is what its later turns were
     // billed at. Empty means the transcript never named one.
     const model = [...byMessage.values()].sort((a, b) => a.ts - b.ts).at(-1)?.model;
-    agents.push({ agentId, split: own, ...(model ? { model } : {}) });
+    const facts = fold.where.get(agentId);
+    agents.push({
+      agentId,
+      split: own,
+      ...(model ? { model } : {}),
+      ...(facts && (facts.cwd !== undefined || facts.edited.length > 0)
+        ? { where: { ...(facts.cwd !== undefined ? { cwd: facts.cwd } : {}), edited: [...facts.edited] } }
+        : {}),
+    });
   }
   return { runId, agents, split, burn: burnOf(turns) };
 }

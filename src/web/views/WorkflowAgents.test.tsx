@@ -17,6 +17,8 @@ const AGENTS: WorkflowAgent[] = [
     toolCalls: 21,
     durationMs: 130902,
     prompt: 'You are implementing Task 9 of a 31-task plan',
+    work: { text: 'impl:task-9 · Build', source: 'dispatched', tool: 'Grep foo' },
+    where: { folder: '/r/api/wt', repo: { key: 'api', name: 'api', root: '/r/api/wt', branch: 'impl', worktree: true }, source: 'edited', also: [] },
   },
   {
     agentId: 'abccf03033c084f9e',
@@ -118,6 +120,20 @@ describe('WorkflowAgents', () => {
   it('offers no schema column, which is not on disk', () => {
     render(<WorkflowAgents agents={AGENTS} />);
     expect(screen.getByTestId('wf-agents-head').textContent).not.toMatch(/schema/i);
+  });
+
+  it('draws what each agent works on and where, in their own columns beside the prompt', () => {
+    render(<WorkflowAgents agents={AGENTS} />);
+    const head = screen.getByTestId('wf-agents-head').textContent ?? '';
+    expect(head).toContain('WORK');
+    expect(head).toContain('WHERE');
+    expect(head).toContain('PROMPT');
+    const [one, two] = screen.getAllByTestId('wf-agent');
+    expect(within(one).getByTestId('agent-work-text').textContent).toBe('impl:task-9 · Build');
+    expect(within(one).getByTestId('agent-work-tool').textContent).toBe('Grep foo');
+    expect(within(one).getByTestId('agent-where-worktree')).toBeTruthy();
+    expect(within(two).queryByTestId('agent-work')).toBeNull();
+    expect(within(two).queryByTestId('agent-where')).toBeNull();
   });
 
   it('says so when the run spawned nothing', () => {

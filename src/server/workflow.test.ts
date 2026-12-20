@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { foldWorkflows, modeOf } from './workflow';
 import type { StoredEvent } from './store';
-import type { WorkflowRun } from '../shared/domain';
+import type { Repo, WorkflowAgent, WorkflowRun } from '../shared/domain';
+import { emptySplit } from '../shared/workflow-usage';
 
 describe('foldWorkflows', () => {
   const ev = (payload: unknown, seq: number): StoredEvent =>
@@ -159,5 +160,46 @@ describe('folding measured workflow usage into a run', () => {
     // Two different quantities: context occupancy, and what was actually spent.
     expect(run.totalTokens).toBe(698551);
     expect(run.usage?.split).toEqual(split(1));
+  });
+});
+
+describe('foldWorkflows: what an agent works on, and where', () => {
+  const row = (payload: unknown, seq: number, kind: 'workflow' | 'workflow-usage' = 'workflow'): StoredEvent =>
+    ({ seq, ts: seq, kind, payload }) as StoredEvent;
+  const wfRun = (over: Partial<WorkflowRun>): WorkflowRun => ({
+    runId: 'wf_a', status: 'completed', agents: [], phases: [], logs: [], live: false, ...over,
+  });
+  const agent = (over: Partial<WorkflowAgent>): WorkflowAgent => ({ agentId: 'a1111111111111111', state: 'done', ...over });
+  const only = (events: StoredEvent[], deps = {}) => foldWorkflows(events, deps)[0].agents[0];
+  const repo: Repo = { key: 'A', name: 'api', root: '/r/a', worktree: true };
+
+  it('reads its label and phase as what it was dispatched with', () => {
+    const a = only([row(wfRun({ agents: [agent({ label: 'first', phaseTitle: 'Read', prompt: 'Read the files' })] }), 1)]);
+    expect(a.work).toEqual({ text: 'first · Read', source: 'dispatched' });
+  });
+
+  it('falls back to its prompt, and shows the tool only while it runs', () => {
+    const running = only([row(wfRun({ live: false, agents: [agent({ state: 'run', prompt: 'Read the files', lastTool: 'Grep foo' })] }), 1)]);
+    expect(running.work).toEqual({ text: 'Read the files', source: 'prompt', tool: 'Grep foo' });
+    const done = only([row(wfRun({ agents: [agent({ state: 'done', prompt: 'Read the files', lastTool: 'Grep foo' })] }), 1)]);
+    expect(done.work).toEqual({ text: 'Read the files', source: 'prompt' });
+  });
+
+  it('says not reported yet for an agent of a live run whose label is not on disk', () => {
+    const a = only([row(wfRun({ live: true, status: 'running', agents: [agent({ state: 'run' })] }), 1)]);
+    expect(a.work).toEqual({ text: 'not reported yet', source: 'unreported' });
+  });
+
+  it('shows nothing for a finished agent with no label and no prompt', () => {
+    expect(only([row(wfRun({ agents: [agent({})] }), 1)]).work).toBeUndefined();
+  });
+
+  it('places an agent from its own transcript, and inherits the session folder without one', () => {
+    const measured = { runId: 'wf_a', agents: [{ agentId: 'a1111111111111111', split: emptySplit(), where: { edited: ['/r/a/src'] } }], split: emptySplit(), burn: { startedAt: 0, stepMs: 1, cumulative: [] } };
+    const events = [row(wfRun({ agents: [agent({})] }), 1), row(measured, 2, 'workflow-usage')];
+    const deps = { repoOf: (f: string) => (f.startsWith('/r/a') ? repo : undefined), sessionFolder: '/r/a' };
+    expect(only(events, deps).where).toMatchObject({ folder: '/r/a/src', source: 'edited', repo: { name: 'api', worktree: true } });
+    expect(only([row(wfRun({ agents: [agent({})] }), 1)], deps).where).toMatchObject({ source: 'inherited', repo: { name: 'api' } });
+    expect(only([row(wfRun({ agents: [agent({})] }), 1)]).where).toBeUndefined();
   });
 });

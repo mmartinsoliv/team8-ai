@@ -19,6 +19,7 @@ import { logError, logInfo } from './log';
 import { runMeasure } from './measure/cli';
 import { createClaudeHarness } from './harness/claude';
 import type { Feed, Harness, Look, ResumeMarker, SessionTarget, TargetFacts } from './harness/contract';
+import { createRepos } from './repos';
 import { createRegistry, markCurrent, type Looks } from './harness/registry';
 import { parseSessionKey } from '../shared/harness';
 import { higherMode, observedModeOf, type SessionMode } from '../shared/session-mode';
@@ -31,6 +32,15 @@ export const DEFAULT_PORT = 4823;
  * it, and it costs one readdir over ~/.claude/teams.
  */
 export const FOLLOW_INTERVAL_MS = 3000;
+
+/**
+ * The folder of the session the frame is about: the row of the session shown,
+ * else the row flagged current (a team's row is named by the session driving
+ * it, which can differ from its configured lead). Never a teammate's row.
+ */
+export function folderOfShown(rows: SessionRow[], shown: string, session: string, team: string): string | undefined {
+  return (rows.find((r) => r.id === shown) ?? markCurrent(rows, session, team).find((r) => r.current))?.folder;
+}
 /** How long a read-only secondary stream outlives its last tab, so a reload does not rebuild its feed. */
 export const SECONDARY_IDLE_MS = 30_000;
 /**
@@ -244,7 +254,8 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
   // The mailbox still writes there itself, until messaging moves behind the adapter (#6).
   setTeamsRoot(path.join(cli.claudeHome, 'teams'));
   const claude = createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd });
-  const registry = createRegistry([claude, ...extra]);
+  const repos = createRepos();
+  const registry = createRegistry([claude, ...extra], repos);
 
   // A team can be named before its config.json is written (the launcher
   // announces before the spawn that creates it); the feed below picks it up.
@@ -290,8 +301,11 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
 
   const publish = (): TeamState => {
     const events = store.replay();
-    const team = project(events, cli.readOnly);
-    const workflows = foldWorkflows(events);
+    // The agents with no folder of their own inherit the one of the session on screen.
+    const sessionFolder = liveRows ? folderOfShown(liveRows, (currentTeam ? leadSessionId : currentSession) ?? '', currentSession, currentTeam) : undefined;
+    const where = { repoOf: (folder: string) => repos.peek(folder), sessionFolder };
+    const team = project(events, cli.readOnly, Date.now(), where);
+    const workflows = foldWorkflows(events, where);
     const lead = (team.agents.find((a) => a.isLead) ?? team.agents[0])?.name;
     // The re-run rule lives here because this is the only place the folded task
     // list exists. It is a signature comparison per frame and a no-op until
@@ -332,6 +346,10 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
   };
 
   const hub = createStream(publish);
+  // A lookup that lands changes what the frame says about where agents work.
+  // A lookup that lands changes the frame. It republishes when an agent's folder (not the session's)
+  // resolves late. No test pins this line: stream coalescing and warm caches hide it, so do not delete it as dead.
+  repos.onResolved(() => hub.publish());
 
   // Every append is a state change, so the store is the single publish point;
   // the fold runs per coalesced flush rather than being cached, which at a few

@@ -48,6 +48,8 @@ import {
   type InboxEntry,
 } from '../shared/mailbox';
 import { AGENT_STALE_MS, deriveTaskState, isWallClockLog } from '../shared/status';
+import { emptyFacts, foldFacts, whereOf, type WhereDeps, type WhereFacts } from '../shared/where';
+import { workOf } from '../shared/work';
 
 /**
  * How many transcript lines PER AGENT survive into the projected `TeamState`
@@ -343,7 +345,17 @@ export function transcriptLineText(
   return undefined;
 }
 
-export function project(events: StoredEvent[], readOnly: boolean, now = Date.now()): TeamState {
+/**
+ * `deps` places each agent: how a folder resolves to a repository, and the
+ * session's own folder for an agent that has said nothing of where it works.
+ * Without them an agent still gets its work, and a where only from a folder.
+ */
+export function project(
+  events: StoredEvent[],
+  readOnly: boolean,
+  now = Date.now(),
+  deps: WhereDeps = {},
+): TeamState {
   let config: TeamConfig | null = null;
   let sidecars: Array<{ meta: Sidecar; transcriptPath: string }> = [];
   let branch: string | undefined;
@@ -353,9 +365,15 @@ export function project(events: StoredEvent[], readOnly: boolean, now = Date.now
   const records = new Map<string, TranscriptRecord[]>();
   const seenRecords = new Map<string, Set<string>>();
   const tasksRaw = new Map<string, TaskPayload>();
+  // When each task last became completed, by log order: the task an agent
+  // finished last is the one completed last, whatever its id.
+  const completedAt = new Map<string, number>();
   const unread = new Map<string, number>();
   const substatus = new Map<string, SubstatusPayload>();
   const currentTool = new Map<string, string | undefined>();
+  // Per agent, the folders its records reported and the folders of the files it
+  // edited — folded in the record loop, like the spawns, not by a second walk.
+  const whereFacts = new Map<string, WhereFacts>();
   const errors = new Map<string, string>();
   const lastActivity = new Map<string, number>();
   // Per agent, the mtime of the transcript file its newest batch came from —
@@ -417,10 +435,12 @@ export function project(events: StoredEvent[], readOnly: boolean, now = Date.now
           records.set(p.agent, []);
           seenRecords.set(p.agent, new Set<string>());
           spawnFolds.set(p.agent, emptySubagentFold());
+          whereFacts.set(p.agent, emptyFacts());
         }
         const list = records.get(p.agent) ?? [];
         const seen = seenRecords.get(p.agent) ?? new Set<string>();
         const spawns = spawnFolds.get(p.agent) ?? emptySubagentFold();
+        const facts = whereFacts.get(p.agent) ?? emptyFacts();
         for (const rec of p.records) {
           // The 5s reconciliation sweep deliberately re-reads files, so the same
           // record can arrive twice; the record uuid is the dedupe key.
@@ -428,6 +448,7 @@ export function project(events: StoredEvent[], readOnly: boolean, now = Date.now
           if (key && seen.has(key)) continue;
           if (key) seen.add(key);
           list.push(rec);
+          foldFacts(facts, [rec]);
 
           const tool = toolOf(rec);
           if (tool) currentTool.set(p.agent, tool);
@@ -449,6 +470,7 @@ export function project(events: StoredEvent[], readOnly: boolean, now = Date.now
         records.set(p.agent, list);
         seenRecords.set(p.agent, seen);
         spawnFolds.set(p.agent, spawns);
+        whereFacts.set(p.agent, facts);
         break;
       }
       case 'subagent': {
@@ -477,11 +499,14 @@ export function project(events: StoredEvent[], readOnly: boolean, now = Date.now
           const closer = p.owner ?? prev.owner;
           if (p.status === 'completed' && prev.status !== 'completed' && closer) mark(closer, ev.ts, 'closed', label);
         }
+        if (p.status !== 'completed') completedAt.delete(p.id);
+        else if (prev?.status !== 'completed' || !completedAt.has(p.id)) completedAt.set(p.id, ev.seq);
         tasksRaw.set(p.id, p);
         break;
       }
       case 'task-removed': {
         tasksRaw.delete((ev.payload as TaskRemovedPayload).id);
+        completedAt.delete((ev.payload as TaskRemovedPayload).id);
         break;
       }
       case 'mail': {
@@ -652,6 +677,37 @@ export function project(events: StoredEvent[], readOnly: boolean, now = Date.now
       }
     }
 
+    // What it works on: the in-progress task it owns, else — once it has left —
+    // the last one it finished, else what it was dispatched with, else its
+    // latest prompt. The prompt is looked for only when nothing before it has
+    // text, so the common case pays no walk over the records.
+    const owned = [...tasksRaw.values()].filter((t) => t.owner === id.name);
+    const doing = owned.find((t) => t.status === 'in_progress');
+    const finished =
+      status === 'departed'
+        ? owned
+            .filter((t) => t.status === 'completed')
+            .sort((a, b) => (completedAt.get(b.id) ?? -1) - (completedAt.get(a.id) ?? -1))[0]
+        : undefined;
+    const task = doing ? doing.activeForm || doing.subject : finished?.subject;
+    const lastPrompt = (): string | undefined => {
+      const fromLines = [...lines].reverse().find((l) => l.marker === '\u276f');
+      if (fromLines) return fromLines.text;
+      for (let i = recs.length - 1; i >= 0; i--) {
+        if (isPromptTurn(recs[i])) return linesOf(recs[i], id.name).find((l) => l.marker === '\u276f')?.text;
+      }
+      return undefined;
+    };
+    const work = workOf({
+      task,
+      dispatched: id.role,
+      // workOf takes the first source with text — task, then dispatched, then
+      // prompt — so the prompt is only worth finding when the two before it are blank.
+      prompt: (task ?? '').trim() || id.role.trim() ? undefined : lastPrompt(),
+      tool: status === 'departed' ? undefined : currentTool.get(id.name),
+    });
+    const where = whereOf(whereFacts.get(id.name), deps.sessionFolder ?? '', deps.repoOf ?? (() => undefined));
+
     return {
       name: id.name,
       agentId: id.agentId,
@@ -662,6 +718,8 @@ export function project(events: StoredEvent[], readOnly: boolean, now = Date.now
       color: id.color,
       status,
       currentTool: currentTool.get(id.name),
+      ...(work ? { work } : {}),
+      ...(where ? { where } : {}),
       turns: recs.reduce((n, rec) => n + (isPromptTurn(rec) ? 1 : 0), 0),
       turnStartedAt: recs.reduce<number | undefined>((at, rec) => {
         if (!isPromptTurn(rec)) return at;
@@ -720,6 +778,7 @@ export function project(events: StoredEvent[], readOnly: boolean, now = Date.now
   const subagents = buildSubagentTree(
     agents.map((a) => ({ agent: a.name, spawns: spawnFolds.get(a.name)?.spawns ?? [] })),
     subagentFacts,
+    deps,
   );
 
   // A subagent is not a team member and takes no share of a teammate's spend,

@@ -3,6 +3,8 @@ import type { Agent, Brief, MailMessage, NeedsYouItem, Task } from '../../shared
 import { wallOrder } from '../../shared/roster';
 import { AGENT_STATUS, DORMANT_OPACITY, isDormant } from '../../shared/status';
 import { postJson } from '../api';
+import { AgentWhere } from '../components/AgentWhere';
+import { AgentWork } from '../components/AgentWork';
 import { Elapsed, NowContext } from '../components/Elapsed';
 import { Portrait } from '../components/Portrait';
 import { StatusGlyph } from '../components/StatusGlyph';
@@ -315,6 +317,12 @@ function AgentRow({
           <span style={{ ...ELLIPSIS, fontSize: '9.5px', color: 'var(--color-neutral-600)' }}>
             {`${agent.agentType || 'teammate'} · ${agent.model}`}
           </span>
+          {(agent.work || agent.where) && (
+            <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <AgentWork work={agent.work} lines={2} />
+              <AgentWhere where={agent.where} wrap />
+            </div>
+          )}
         </div>
       </div>
 
