@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import type { Repo } from './domain';
 import type { TranscriptRecord } from './transcript';
 import { totalCost, usageRecordsOf } from './usage';
 import { splitTok } from './cost';
@@ -513,4 +514,55 @@ it('ends every agent a resumed session sweeps, not just the first', () => {
     // `stopped` is not `completed`, so it is reported rather than smoothed.
     expect(spawn.failed).toBe(true);
   }
+});
+
+describe('where a subagent works', () => {
+  const edit = (file: string, cwd: string): TranscriptRecord => ({
+    type: 'assistant',
+    uuid: `u-${file}`,
+    cwd,
+    message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: file } }] },
+  });
+  const repo = (key: string): Repo => ({ key, name: key, root: `/r/${key}`, worktree: false });
+  const spawn = { toolUseId: 'toolu_1', siblingGroup: 'g1', queuedAt: 1, name: 'scout', description: 'Look around the parser' };
+
+  it('keeps the folders its own records edited in its digest, and none before it has any', () => {
+    const fold = emptySubagentFold();
+    expect(digestOf(fold).where).toBeUndefined();
+    foldSubagentRecords(fold, [edit('/a/src/x.ts', '/a'), edit('/b/y.ts', '/a')]);
+    expect(digestOf(fold).where).toEqual({ cwd: '/a', edited: ['/a/src', '/b'] });
+  });
+
+  it('copies the facts, so a later drain cannot change a digest already published', () => {
+    const fold = emptySubagentFold();
+    foldSubagentRecords(fold, [edit('/a/x.ts', '/a')]);
+    const published = digestOf(fold);
+    foldSubagentRecords(fold, [edit('/b/y.ts', '/b')]);
+    expect(published.where).toEqual({ cwd: '/a', edited: ['/a'] });
+  });
+
+  it('puts its dispatched description and its repository on the node, and the session folder when it has none', () => {
+    const fold = emptySubagentFold();
+    foldSubagentRecords(fold, [edit('/a/x.ts', '/a')]);
+    const facts = new Map<string, SubagentFacts>([['toolu_1', { digest: digestOf(fold) }]]);
+    const repoOf = (f: string) => (f === '/a' ? repo('A') : undefined);
+    const node = buildSubagentTree([{ agent: 'team-lead', spawns: [spawn] }], facts, { repoOf, sessionFolder: '/session' })['team-lead'][0];
+    expect(node.work).toEqual({ text: 'Look around the parser', source: 'dispatched' });
+    expect(node.where).toMatchObject({ folder: '/a', source: 'edited', repo: { key: 'A' } });
+
+    const bare = buildSubagentTree([{ agent: 'team-lead', spawns: [spawn] }], new Map(), { repoOf, sessionFolder: '/a' })['team-lead'][0];
+    expect(bare.where).toMatchObject({ source: 'inherited', repo: { key: 'A' } });
+    expect(buildSubagentTree([{ agent: 'team-lead', spawns: [spawn] }], new Map())['team-lead'][0].where).toBeUndefined();
+  });
+
+  it('places a nested subagent with the same deps as its parent', () => {
+    const child = { toolUseId: 'toolu_2', siblingGroup: 'g2', queuedAt: 2, description: 'Read one file' };
+    const parent = emptySubagentFold();
+    parent.spawns.push(child);
+    const facts = new Map<string, SubagentFacts>([['toolu_1', { digest: digestOf(parent) }]]);
+    const repoOf = (f: string) => (f === '/a' ? repo('A') : undefined);
+    const node = buildSubagentTree([{ agent: 'team-lead', spawns: [spawn] }], facts, { repoOf, sessionFolder: '/a' })['team-lead'][0];
+    expect(node.children[0].work).toEqual({ text: 'Read one file', source: 'dispatched' });
+    expect(node.children[0].where).toMatchObject({ source: 'inherited', repo: { key: 'A' } });
+  });
 });

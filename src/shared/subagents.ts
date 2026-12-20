@@ -2,6 +2,8 @@ import type { Subagent, SubagentState, SubagentTree } from './domain';
 import type { TranscriptRecord } from './transcript';
 import { contextOccupancy, tokensOf, totalCost, usageRecordsOf, type UsageRecord } from './usage';
 import { splitTok, type TokenSplit } from './cost';
+import { emptyFacts, foldFacts, whereOf, type WhereDeps, type WhereFacts } from './where';
+import { workOf } from './work';
 
 /**
  * The read model behind `TeamState.subagents`, built from the only two files a
@@ -96,6 +98,8 @@ export interface SubagentDigest {
   summary?: string;
   /** Its own dispatches — this is what makes the tree nest to any depth. */
   spawns: SubagentSpawn[];
+  /** Absent until a record of its own says where it works, and in a log from before it was recorded. */
+  where?: WhereFacts;
 }
 
 /**
@@ -116,6 +120,7 @@ export interface SubagentFold {
   spawns: SubagentSpawn[];
   /** toolUseId -> its index in `spawns`, so a later result finds its own call. */
   at: Map<string, number>;
+  where: WhereFacts;
 }
 
 export function emptySubagentFold(): SubagentFold {
@@ -126,6 +131,7 @@ export function emptySubagentFold(): SubagentFold {
     usage: new Map(),
     spawns: [],
     at: new Map(),
+    where: emptyFacts(),
   };
 }
 
@@ -141,6 +147,10 @@ export function digestOf(fold: SubagentFold): SubagentDigest {
     contextTokens: fold.contextTokens,
     summary: fold.summary,
     spawns: fold.spawns,
+    // A copy: the fold keeps mutating, and a published digest must not move with it.
+    ...(fold.where.cwd !== undefined || fold.where.edited.length > 0
+      ? { where: { ...(fold.where.cwd !== undefined ? { cwd: fold.where.cwd } : {}), edited: [...fold.where.edited] } }
+      : {}),
   };
 }
 
@@ -413,6 +423,7 @@ export function foldSubagentRecords(fold: SubagentFold, records: readonly Transc
     if (bearsContext(rec)) moved = true;
     applySpawnEvents(fold, spawnEventsOf(rec));
   }
+  foldFacts(fold.where, records);
 
   for (const u of usageRecordsOf(records as TranscriptRecord[])) {
     const best = fold.usage.get(u.messageId);
@@ -453,6 +464,7 @@ function nodesOf(
   depth: number,
   facts: ReadonlyMap<string, SubagentFacts>,
   seen: Set<string>,
+  deps: WhereDeps = {},
 ): Subagent[] {
   const out: Subagent[] = [];
   for (let i = 0; i < spawns.length; i++) {
@@ -481,7 +493,7 @@ function nodesOf(
       siblingGroup: spawn.siblingGroup,
       state: stateOf(spawn, digest),
       queuedAt: spawn.queuedAt,
-      children: nodesOf(digest?.spawns ?? [], agent, spawn.toolUseId, depth + 1, facts, seen),
+      children: nodesOf(digest?.spawns ?? [], agent, spawn.toolUseId, depth + 1, facts, seen, deps),
     };
 
     const agentId = found?.agentId ?? spawn.agentId;
@@ -492,6 +504,10 @@ function nodesOf(
     if (agentType) node.agentType = agentType;
     if (model) node.model = model;
     if (description) node.description = description;
+    const work = workOf({ dispatched: description ?? spawn.name ?? found?.meta?.name });
+    if (work) node.work = work;
+    const where = whereOf(digest?.where, deps.sessionFolder ?? '', deps.repoOf ?? (() => undefined));
+    if (where) node.where = where;
     if (started !== undefined) node.startedAt = started;
     if (spawn.returnedAt !== undefined) {
       node.returnedAt = spawn.returnedAt;
@@ -523,10 +539,11 @@ function nodesOf(
 export function buildSubagentTree(
   roots: ReadonlyArray<{ agent: string; spawns: readonly SubagentSpawn[] }>,
   facts: ReadonlyMap<string, SubagentFacts>,
+  deps: WhereDeps = {},
 ): SubagentTree {
   const tree: SubagentTree = {};
   for (const root of roots) {
-    const nodes = nodesOf(root.spawns, root.agent, root.agent, 1, facts, new Set());
+    const nodes = nodesOf(root.spawns, root.agent, root.agent, 1, facts, new Set(), deps);
     if (nodes.length > 0) tree[root.agent] = nodes;
   }
   return tree;

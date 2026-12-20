@@ -10,6 +10,7 @@ import {
 } from './project';
 import { TRANSCRIPT_RECORDS_PER_AGENT, type StoredEvent, type EventKind } from './store';
 import type { TeamConfig, Sidecar } from '../shared/roster';
+import type { Repo } from '../shared/domain';
 import { parseLine, TRANSCRIPT_TEXT_CAP, type TranscriptRecord } from '../shared/transcript';
 import { contextOccupancy, dedupeUsage, totalCost, tokensOf, usageRecordsOf } from '../shared/usage';
 import { splitTok, type TokenSplit } from '../shared/cost';
@@ -1675,5 +1676,116 @@ describe('the lead turning idle on Stop', () => {
     const before = Object.fromEntries(project(buildLog(), false).agents.map((a) => [a.name, a.status]));
     expect(named['team-lead']).toBe('idle');
     for (const mate of ['probe-alpha', 'probe-bravo', 'probe-charlie']) expect(named[mate]).toBe(before[mate]);
+  });
+});
+
+describe('what each agent works on and where', () => {
+  const noTasks = () => buildLog().filter((e) => e.kind !== 'task');
+  let nextSeq = 10_000;
+  const add = (events: StoredEvent[], kind: EventKind, payload: unknown, agent?: string) =>
+    events.push({ seq: ++nextSeq, ts: 1787843500000 + nextSeq, kind, agent, payload });
+  const task = (over: Partial<TaskPayload>): TaskPayload => ({
+    id: 't1', subject: 'Write the parser', description: '', status: 'in_progress', blocks: [], blockedBy: [], owner: 'probe-alpha', ...over,
+  });
+  const edit = (file: string, cwd: string, uuid: string): TranscriptRecord => ({
+    type: 'assistant', uuid, cwd, timestamp: '2026-08-27T12:00:00Z',
+    message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: file } }] },
+  });
+  const repo = (key: string): Repo => ({ key, name: key, root: `/r/${key}`, worktree: false });
+  const repoOf = (f: string) => (f.startsWith('/work/api') ? repo('api') : f.startsWith('/work/web') ? repo('web') : undefined);
+  const agent = (events: StoredEvent[], name: string, deps = {}) => project(events, true, Date.now(), deps).agents.find((a) => a.name === name)!;
+
+  it('shows the in-progress task it owns, ahead of what it was dispatched with', () => {
+    const events = noTasks();
+    add(events, 'task', task({ activeForm: 'Writing the parser' }));
+    expect(agent(events, 'probe-alpha').work).toMatchObject({ text: 'Writing the parser', source: 'task' });
+  });
+
+  it('falls back to what it was dispatched with when it owns no task', () => {
+    const a = agent(noTasks(), 'probe-alpha');
+    expect(a.role).not.toBe('');
+    expect(a.work).toMatchObject({ source: 'dispatched' });
+    expect(a.work?.text).toBe(a.role.replace(/\s+/g, ' ').trim().slice(0, 120));
+  });
+
+  it('falls back to its latest prompt when it was dispatched with nothing', () => {
+    const lead = agent(noTasks(), 'team-lead');
+    expect(lead.role).toBe('');
+    expect(lead.work).toBeUndefined();
+    const events = noTasks();
+    add(events, 'transcript', {
+      agent: 'team-lead',
+      records: [{ type: 'user', uuid: 'p1', timestamp: '2026-08-27T12:00:00Z', message: { role: 'user', content: 'Ship the parser' } }],
+    }, 'team-lead');
+    expect(agent(events, 'team-lead').work).toEqual({ text: 'Ship the parser', source: 'prompt' });
+  });
+
+  it('shows its running tool beside the work and never in its place', () => {
+    const events = noTasks();
+    add(events, 'task', task({}));
+    add(events, 'transcript', { agent: 'probe-alpha', records: [edit('/work/api/x.ts', '/work/api', 'e1')] }, 'probe-alpha');
+    const a = agent(events, 'probe-alpha');
+    expect(a.currentTool).toBeTruthy();
+    expect(a.work).toEqual({ text: 'Write the parser', source: 'task', tool: a.currentTool });
+  });
+
+  it('keeps the last task and the last repository of an agent that has left', () => {
+    const config = readJson<TeamConfig>('config-4-members.json');
+    const gone = { ...config, members: config.members.filter((m) => m.name !== 'probe-bravo') };
+    const events = buildLog(gone).filter((e) => e.kind !== 'task');
+    add(events, 'task', task({ id: 't9', owner: 'probe-bravo', status: 'completed', subject: 'Review the diff' }));
+    add(events, 'transcript', { agent: 'probe-bravo', records: [edit('/work/web/a.ts', '/work/web', 'g1')] }, 'probe-bravo');
+    const a = agent(events, 'probe-bravo', { repoOf });
+    expect(a.status).toBe('departed');
+    expect(a.work).toEqual({ text: 'Review the diff', source: 'task' });
+    expect(a.where).toMatchObject({ source: 'edited', repo: { key: 'web' } });
+  });
+
+  it('changes with the next frame when a task is claimed, finished or handed over', () => {
+    const events = noTasks();
+    const dispatched = agent(events, 'probe-alpha').work;
+    expect(dispatched?.source).toBe('dispatched');
+    add(events, 'task', task({ id: 't1', subject: 'Write the parser' }));
+    expect(agent(events, 'probe-alpha').work).toMatchObject({ text: 'Write the parser', source: 'task' });
+    add(events, 'task', task({ id: 't1', subject: 'Write the parser', status: 'completed' }));
+    expect(agent(events, 'probe-alpha').work).toEqual(dispatched);
+    add(events, 'task', task({ id: 't2', subject: 'Review the parser' }));
+    expect(agent(events, 'probe-alpha').work).toMatchObject({ text: 'Review the parser', source: 'task' });
+    add(events, 'task', task({ id: 't2', subject: 'Review the parser', owner: 'probe-bravo' }));
+    expect(agent(events, 'probe-alpha').work).toEqual(dispatched);
+    expect(agent(events, 'probe-bravo').work).toMatchObject({ text: 'Review the parser', source: 'task' });
+  });
+
+  it('places an agent in the repository of the last file it edited', () => {
+    const events = noTasks();
+    add(events, 'transcript', { agent: 'probe-alpha', records: [edit('/work/web/a.ts', '/work/web', 'e1'), edit('/work/api/b.ts', '/work/api', 'e2')] }, 'probe-alpha');
+    const a = agent(events, 'probe-alpha', { repoOf, sessionFolder: '/work/session' });
+    expect(a.where).toMatchObject({ folder: '/work/api', source: 'edited', repo: { key: 'api' } });
+    expect(a.where?.also.map((r) => r.key)).toEqual(['web']);
+  });
+
+  it('places an agent in the folder its records report when it has edited nothing', () => {
+    const a = agent(noTasks(), 'probe-bravo', { repoOf, sessionFolder: '/work/web' });
+    expect(a.where).toMatchObject({ folder: '/Users/me/code/team8-ai', source: 'reported' });
+  });
+
+  it('inherits the session folder when it has reported nothing, and shows nothing without one', () => {
+    const events = noTasks();
+    const inherited = agent(events, 'team-lead', { repoOf, sessionFolder: '/work/web' });
+    expect(inherited.where).toMatchObject({ source: 'inherited', repo: { key: 'web' } });
+    expect(agent(events, 'team-lead').where).toBeUndefined();
+  });
+
+  it('forgets nothing when its transcript is read again from the start', () => {
+    const events = noTasks();
+    add(events, 'transcript', { agent: 'probe-alpha', fromStart: true, records: [edit('/work/api/x.ts', '/work/api', 'f1')] }, 'probe-alpha');
+    expect(agent(events, 'probe-alpha', { repoOf }).where).toMatchObject({ folder: '/work/api', repo: { key: 'api' } });
+  });
+
+  it('forgets the folders of a transcript read again from the start', () => {
+    const events = noTasks();
+    add(events, 'transcript', { agent: 'probe-alpha', records: [edit('/work/web/a.ts', '/work/web', 'h1')] }, 'probe-alpha');
+    add(events, 'transcript', { agent: 'probe-alpha', fromStart: true, records: [edit('/work/api/x.ts', '/work/api', 'h2')] }, 'probe-alpha');
+    expect(agent(events, 'probe-alpha', { repoOf }).where).toMatchObject({ folder: '/work/api', also: [] });
   });
 });
