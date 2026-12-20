@@ -84,6 +84,33 @@ export interface Diff {
 export const DIFF_LINES_CAP = 300;
 export const DIFF_LINE_TEXT_CAP = 200;
 
+/**
+ * A repository as a folder resolves to it. `key` is the main repository's git
+ * directory, so every linked worktree of one repository shares it. There is no
+ * remote URL here on purpose: the name is all that is read off it, and a URL
+ * can hold credentials.
+ */
+export interface Repo {
+  key: string;
+  /** The remote's last path segment without `.git`, else the folder name. */
+  name: string;
+  /** The working tree the folder belongs to (a linked worktree's own root). */
+  root: string;
+  /** Absent on a detached HEAD. */
+  branch?: string;
+  worktree: boolean;
+}
+
+export type WorkSource = 'task' | 'dispatched' | 'prompt' | 'unreported';
+
+/** What an agent is working on, with where that came from. The tool is shown beside the text. */
+export interface Work { text: string; source: WorkSource; tool?: string }
+
+export type WhereSource = 'edited' | 'reported' | 'inherited';
+
+/** Where an agent works. `repo` is absent outside git; `also` are the other repositories it edited, latest first. */
+export interface Where { folder: string; repo?: Repo; source: WhereSource; also: Repo[] }
+
 export interface Agent {
   name: string;              // bare name — the join key across every source
   agentId: string;           // `${name}@${team}`
@@ -94,6 +121,10 @@ export interface Agent {
   color?: string;
   status: AgentStatus;
   currentTool?: string;
+  /** Absent when nothing is known, see workOf. */
+  work?: Work;
+  /** Absent when nothing is known, see whereOf. */
+  where?: Where;
   /**
    * Prompts the operator has sent this agent — the `❯` lines, counted over the
    * agent's WHOLE record set rather than the capped transcript on the frame, so
@@ -246,6 +277,10 @@ export interface Subagent {
   toolCalls?: number;
   contextTokens?: number;
   returnedSummary?: string;
+  /** Absent when nothing is known, see workOf. */
+  work?: Work;
+  /** Absent when nothing is known, see whereOf. */
+  where?: Where;
   /** Its own `Task`/`Agent` calls, same ordering and grouping rules. */
   children: Subagent[];
 }
@@ -533,6 +568,8 @@ export interface SessionRow {
   /** The absolute path the transcript last recorded working in, else the sidecar's cwd. */
   folder: string;
   branch?: string;
+  /** Absent when nothing is known, see whereOf. */
+  repo?: Repo;
   /** Sidecar `status !== 'idle'` — mid-turn. */
   busy: boolean;
   /** The row for the session on screen. */
@@ -565,6 +602,8 @@ export interface PastSession {
   /** Where it started: `claude --resume` looks a session up by this folder. */
   resumeFrom: string;
   branch?: string;
+  /** Absent when nothing is known, see whereOf. */
+  repo?: Repo;
   /** The highest mode it has reached, see observedModeOf. */
   observedMode: SessionMode;
   /** The mode `team8-ai:tasks` decided for its batch, when one did. Drawn only when it differs. */
@@ -631,6 +670,10 @@ export interface WorkflowAgent {
   durationMs?: number;       // absent while running
   result?: string;           // resultPreview; on a live run, the journal's FULL text
   lastTool?: string;
+  /** Absent when nothing is known, see workOf. */
+  work?: Work;
+  /** Absent when nothing is known, see whereOf. */
+  where?: Where;
   error?: string;            // the runtime's message, incl. 'skipped by user'
   isolation?: string;        // only ever 'worktree' in this build
   agentType?: string;        // set only when the script passed opts.agentType
