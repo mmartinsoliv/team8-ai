@@ -14,12 +14,18 @@ Every teammate, subagent and workflow agent shows **what it is working on** and 
 
 ## Facts from the adapter
 
-A new normalised event, `where`, per agent: `{ agent, cwd?, edited?: string }`.
+The adapter already stores each agent's normalised transcript records. Two facts are read off them by one pure function, `touchOf(record)`, in the same place as `currentToolOf`:
 
-- `cwd`: the folder the agent last said it was working in (Claude: the `cwd` on its own transcript records).
-- `edited`: the absolute path of a file the agent changed. The harness decides what counts: for Claude Code that is `Edit`, `Write`, `MultiEdit` and `NotebookEdit`. Reading a file never emits it.
-- Subagents and workflow agents emit it from their own transcripts. A workflow agent run in a worktree reports the worktree folder.
-- The contract suite gains cases: an edit emits `edited`, a read does not, a record without a `cwd` emits nothing, an unknown tool emits nothing.
+- `cwd`: the folder the record says the agent was in (Claude: the `cwd` on the record).
+- `edited`: the folder of a file the record's tool call changed. What counts as an edit is a tool_use named `Edit`, `Write`, `MultiEdit` or `NotebookEdit`; reading never counts. A harness whose edits are named differently maps them into this record shape inside its own adapter, as it does for every other tool.
+
+No new store event is added. The facts are folded where the record is already folded:
+
+- a teammate or the lead: in the project fold, per agent;
+- a subagent: in its fold (`SubagentFold`), published in its digest;
+- a workflow agent: in the per-agent usage fold, published with its usage.
+
+The fold keeps the latest `cwd` and the distinct edited folders, latest last, capped at 20. The contract suite gains cases for `touchOf`: an edit gives `edited`, a read gives nothing, a record without a `cwd` gives no `cwd`, an unknown tool gives nothing.
 
 ## Repositories: `repos`
 
@@ -42,9 +48,9 @@ interface Repo {
 
 ## Where an agent works
 
-`whereOf(facts, repos)` is a pure function over an agent's `where` events, newest last:
+`whereOf(facts, sessionFolder, repoOf)` is a pure function over an agent's folded facts:
 
-1. the repository of the last `edited` path (its folder, walked up to the nearest repository);
+1. the repository of the last `edited` folder (walked up to the nearest repository);
 2. else the repository of its last `cwd`;
 3. else the session's folder, marked **inherited**.
 
@@ -75,14 +81,14 @@ Claiming, closing or being handed a task changes the next frame; nothing reloads
 
 - A folder that no longer exists, an unreadable `.git` or a malformed config resolves to "not a repository": the folder is shown and nothing throws.
 - A remote that cannot be parsed falls back to the folder name.
-- Two events for the same file or folder never double-count: `also` is a set.
+- Two records for the same folder never double-count: `edited` holds distinct folders.
 
 ## Testing
 
 - `repos`: plain clone, linked worktree, no remote, no git, a remote URL holding credentials (the credential never appears in the result, the cache or a log line), a detached HEAD, a missing folder. They run over real temporary directories built in the test, with no mock of git.
 - `whereOf`: each source in order, two repositories, inherited folder, a finished agent.
 - `workOf`: each source in order, an agent with none, a live workflow agent without a label, a finished agent keeping its last work.
-- Adapter: the contract cases above, for the real Claude adapter and the fake one.
+- Facts: the `touchOf` cases above, and the folds that keep them for a teammate, a subagent and a workflow agent.
 - Views: each component once, plus one check per view that it draws them; the sessions filter with search and folder, worktrees together, a session outside git, an empty result.
 - A real-browser check against a throwaway Claude home with a clone, a linked worktree and a folder outside git, before and after.
 
