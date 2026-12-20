@@ -555,6 +555,11 @@ describe('where a subagent works', () => {
     expect(buildSubagentTree([{ agent: 'team-lead', spawns: [spawn] }], new Map())['team-lead'][0].where).toBeUndefined();
   });
 
+  it('reads its name as its work when its description is empty', () => {
+    const facts = new Map<string, SubagentFacts>([['toolu_3', { meta: { description: '' } }]]);
+    expect(buildSubagentTree([{ agent: 'team-lead', spawns: [{ toolUseId: 'toolu_3', siblingGroup: 'g3', queuedAt: 3, name: 'scout' }] }], facts)['team-lead'][0].work).toEqual({ text: 'scout', source: 'dispatched' });
+  });
+
   it('places a nested subagent with the same deps as its parent', () => {
     const child = { toolUseId: 'toolu_2', siblingGroup: 'g2', queuedAt: 2, description: 'Read one file' };
     const parent = emptySubagentFold();

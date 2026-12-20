@@ -504,7 +504,7 @@ function nodesOf(
     if (agentType) node.agentType = agentType;
     if (model) node.model = model;
     if (description) node.description = description;
-    const work = workOf({ dispatched: description ?? spawn.name ?? found?.meta?.name });
+    const work = workOf({ dispatched: description || spawn.name || found?.meta?.name });
     if (work) node.work = work;
     const where = whereOf(digest?.where, deps.sessionFolder ?? '', deps.repoOf ?? (() => undefined));
     if (where) node.where = where;

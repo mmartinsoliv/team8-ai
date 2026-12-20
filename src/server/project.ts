@@ -365,6 +365,9 @@ export function project(
   const records = new Map<string, TranscriptRecord[]>();
   const seenRecords = new Map<string, Set<string>>();
   const tasksRaw = new Map<string, TaskPayload>();
+  // When each task last became completed, by log order: the task an agent
+  // finished last is the one completed last, whatever its id.
+  const completedAt = new Map<string, number>();
   const unread = new Map<string, number>();
   const substatus = new Map<string, SubstatusPayload>();
   const currentTool = new Map<string, string | undefined>();
@@ -496,11 +499,14 @@ export function project(
           const closer = p.owner ?? prev.owner;
           if (p.status === 'completed' && prev.status !== 'completed' && closer) mark(closer, ev.ts, 'closed', label);
         }
+        if (p.status !== 'completed') completedAt.delete(p.id);
+        else if (prev?.status !== 'completed' || !completedAt.has(p.id)) completedAt.set(p.id, ev.seq);
         tasksRaw.set(p.id, p);
         break;
       }
       case 'task-removed': {
         tasksRaw.delete((ev.payload as TaskRemovedPayload).id);
+        completedAt.delete((ev.payload as TaskRemovedPayload).id);
         break;
       }
       case 'mail': {
@@ -679,7 +685,9 @@ export function project(
     const doing = owned.find((t) => t.status === 'in_progress');
     const finished =
       status === 'departed'
-        ? owned.filter((t) => t.status === 'completed').sort((a, b) => Number(b.id) - Number(a.id))[0]
+        ? owned
+            .filter((t) => t.status === 'completed')
+            .sort((a, b) => (completedAt.get(b.id) ?? -1) - (completedAt.get(a.id) ?? -1))[0]
         : undefined;
     const task = doing ? doing.activeForm || doing.subject : finished?.subject;
     const lastPrompt = (): string | undefined => {
@@ -693,6 +701,8 @@ export function project(
     const work = workOf({
       task,
       dispatched: id.role,
+      // workOf takes the first source with text — task, then dispatched, then
+      // prompt — so the prompt is only worth finding when the two before it are blank.
       prompt: (task ?? '').trim() || id.role.trim() ? undefined : lastPrompt(),
       tool: status === 'departed' ? undefined : currentTool.get(id.name),
     });

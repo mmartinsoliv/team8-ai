@@ -1741,6 +1741,32 @@ describe('what each agent works on and where', () => {
     expect(a.where).toMatchObject({ source: 'edited', repo: { key: 'web' } });
   });
 
+  it('keeps the task it completed last, not the one with the highest id', () => {
+    const config = readJson<TeamConfig>('config-4-members.json');
+    const gone = { ...config, members: config.members.filter((m) => m.name !== 'probe-bravo') };
+    const events = buildLog(gone).filter((e) => e.kind !== 'task');
+    add(events, 'task', task({ id: '9', owner: 'probe-bravo', subject: 'Write the docs' }));
+    add(events, 'task', task({ id: '2', owner: 'probe-bravo', subject: 'Review the diff' }));
+    add(events, 'task', task({ id: '9', owner: 'probe-bravo', subject: 'Write the docs', status: 'completed' }));
+    add(events, 'task', task({ id: '2', owner: 'probe-bravo', subject: 'Review the diff', status: 'completed' }));
+    add(events, 'task', task({ id: 'x-1', owner: 'probe-bravo', subject: 'Not a number', status: 'pending' }));
+    expect(agent(events, 'probe-bravo').work).toEqual({ text: 'Review the diff', source: 'task' });
+  });
+
+  it('places the subagents of an agent with the same deps', () => {
+    const events = noTasks();
+    add(events, 'transcript', {
+      agent: 'team-lead',
+      records: [{
+        type: 'assistant', uuid: 'd1', timestamp: '2026-08-27T12:00:00Z',
+        message: { content: [{ type: 'tool_use', id: 'toolu_s1', name: 'Agent', input: { description: 'Scout the repo' } }] },
+      }],
+    }, 'team-lead');
+    add(events, 'subagent', { toolUseId: 'toolu_s1', agentId: 'as1', digest: { records: 1, tokens: 0, toolCalls: 0, contextTokens: 0, spawns: [] } });
+    const state = project(events, true, Date.now(), { repoOf, sessionFolder: '/work/web' });
+    expect(state.subagents?.['team-lead'][0].where).toMatchObject({ source: 'inherited', repo: { key: 'web' } });
+  });
+
   it('changes with the next frame when a task is claimed, finished or handed over', () => {
     const events = noTasks();
     const dispatched = agent(events, 'probe-alpha').work;
