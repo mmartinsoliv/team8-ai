@@ -186,7 +186,7 @@ describe('watchAppendOnly', () => {
       // after the recursive watcher is already running. This is the genuinely
       // timing-dependent case, since macOS FSEvents has to notice the brand-new
       // subtree before it can report the rename inside it. The raw watcher has no
-      // fallback for a missed/delayed event; in production, ingest/files.ts layers
+      // fallback for a missed/delayed event; in production, harness/claude/files.ts layers
       // a periodic reconciliation sweep on top of watchAppendOnly for exactly this
       // case.
       await untilArmed(dir, () => got.map((g) => g.path), '.jsonl');

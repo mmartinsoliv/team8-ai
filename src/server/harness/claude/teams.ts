@@ -1,4 +1,4 @@
-import type { TeamSummary } from '../shared/domain';
+import type { TeamSummary } from '../../../shared/domain';
 
 /**
  * The team a session drives, on direct evidence only: config.leadSessionId, or

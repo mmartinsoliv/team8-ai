@@ -410,7 +410,7 @@ async function writeTeamUnder(root: string, name: string, memberNames: string[],
 
 // A fork's transcript lives at projects/<slug>/<sessionId>.jsonl, where slug
 // is the launch cwd with every non-alnum byte replaced by '-' — the same
-// formula index.ts's toDiscovered() uses for a member's cwd.
+// formula sessionProjectDir() in harness/claude/discovery.ts uses for a cwd.
 function slugFor(cwd: string): string {
   return cwd.replace(/[^a-zA-Z0-9]/g, '-');
 }

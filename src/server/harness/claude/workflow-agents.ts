@@ -1,13 +1,13 @@
 import path from 'node:path';
-import type { Store } from '../store';
-import { parseLine, type TranscriptRecord } from '../../shared/transcript';
+import type { EventSink } from '../contract';
+import { parseLine, type TranscriptRecord } from '../../../shared/transcript';
 import {
   emptyWorkflowUsageFold,
   workflowAgentIdOf,
   foldWorkflowAgentRecords,
   workflowUsageOf,
   type WorkflowUsageFold,
-} from '../../shared/workflow-usage';
+} from '../../../shared/workflow-usage';
 
 /**
  * The fourth kind of transcript under a project root, and the last one the
@@ -82,7 +82,7 @@ export interface WorkflowUsageIngest {
 }
 
 export function createWorkflowUsageIngest(
-  store: Store,
+  store: Pick<EventSink, 'append'>,
   inScope: (sessionId: string) => boolean,
 ): WorkflowUsageIngest {
   // runId -> what has been read for it, and the session that owns it. Folded

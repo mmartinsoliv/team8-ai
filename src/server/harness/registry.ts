@@ -1,16 +1,25 @@
 import type { PastSession, SessionRow } from '../../shared/domain';
-import type { HarnessId, HarnessInfo } from '../../shared/harness';
+import { parseSessionKey, type HarnessId, type HarnessInfo } from '../../shared/harness';
 import { logError } from '../log';
-import type { Harness, LiveListing } from './contract';
+import type { Harness, Look, SessionTarget, TeamTarget } from './contract';
 
 /** `complete` is false when an adapter failed: the count is then a floor, not an answer. */
 export interface RunningCount { running: number; complete: boolean }
 
+export type Looks = ReadonlyMap<HarnessId, Look>;
+
 export interface Registry {
   readonly infos: HarnessInfo[];
-  listLive(current: string): Promise<LiveListing & RunningCount>;
+  /** The adapter a session key belongs to. */
+  find(session: string): Harness | undefined;
+  /** `looks` has no entry for an adapter whose listing failed. */
+  listLive(current: string): Promise<{ rows: SessionRow[]; looks: Looks } & RunningCount>;
   running(except?: string): Promise<RunningCount>;
   listPast(): Promise<PastSession[]>;
+  initial(asked: { team?: string; session?: string }): Promise<SessionTarget | undefined>;
+  resolveTeam(name: string): Promise<TeamTarget>;
+  /** What `auto` shows; undefined to stay put. */
+  preferred(looks: Looks, current: string): Promise<SessionTarget | undefined>;
 }
 
 /**
@@ -36,14 +45,46 @@ export function createRegistry(harnesses: readonly Harness[]): Registry {
       }),
     );
 
+  const find = (session: string) => harnesses.find((h) => h.info.id === parseSessionKey(session).harness);
+
   return {
     infos: harnesses.map((h) => h.info),
+    find,
+    async initial(asked) {
+      const own = asked.session && !asked.team ? find(asked.session) : undefined;
+      for (const h of own ? [own] : harnesses) {
+        const target = await h.initial(asked);
+        if (target) return target;
+      }
+      return undefined;
+    },
+    async resolveTeam(name) {
+      let missing: TeamTarget | undefined;
+      for (const h of harnesses) {
+        if (!h.info.capabilities.teams) continue;
+        const found = await h.look().resolveTeam(name);
+        if ('target' in found) return found;
+        missing ??= found;
+      }
+      return missing ?? { missing: `no team ${name}` };
+    },
+    async preferred(looks, current) {
+      for (const h of harnesses) {
+        const look = looks.get(h.info.id);
+        // Its team may still be the one to show, so a later adapter must not win by default.
+        if (!look) return undefined;
+        const target = await look.preferred(current);
+        if (target) return target;
+      }
+      return undefined;
+    },
     async listLive(current) {
       const answers = await askAll('list live sessions', (h) => h.listLive(current));
       for (const { id, value } of answers) if (value) lastRows.set(id, value.rows);
       return {
         // A failed read keeps the rows it had, so one bad read cannot empty the picker.
         rows: answers.flatMap(({ id, value }) => value?.rows ?? markCurrent(lastRows.get(id) ?? [], current, current)),
+        looks: new Map(answers.flatMap(({ id, value }) => (value ? [[id, value.look] as const] : []))),
         running: answers.reduce((n, { value }) => n + (value?.running ?? 0), 0),
         complete: answers.every(({ value }) => value !== undefined),
       };

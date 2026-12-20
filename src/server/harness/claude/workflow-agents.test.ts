@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { StoredEvent, Store } from '../store';
-import { foldWorkflows } from '../workflow';
-import type { WorkflowUsagePayload } from '../../shared/workflow-usage';
+import type { StoredEvent, Store } from '../../store';
+import { foldWorkflows } from '../../workflow';
+import type { WorkflowUsagePayload } from '../../../shared/workflow-usage';
 import { createWorkflowUsageIngest, workflowAgentClaimOf } from './workflow-agents';
 
 const FIXTURES = path.resolve(process.cwd(), 'fixtures');

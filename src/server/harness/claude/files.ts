@@ -1,25 +1,26 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { watchAppendOnly, type TailState } from '../watch/tail';
+import { watchAppendOnly, type TailState } from '../../watch/tail';
 export type { TailState };
-import { readJsonSafe, watchJsonTree } from '../watch/jsonfile';
-import type { Store, StoredEvent } from '../store';
-import type { AgentUsageTotals, SubagentPayload, TaskPayload, TaskRemovedPayload, TranscriptPayload } from '../project';
+import { readJsonSafe, watchJsonTree } from '../../watch/jsonfile';
+import type { StoredEvent } from '../../store';
+import type { EventSink } from '../contract';
+import type { AgentUsageTotals, SubagentPayload, TaskPayload, TaskRemovedPayload, TranscriptPayload } from '../../project';
 import {
   digestOf,
   emptySubagentFold,
   foldSubagentRecords,
   type SubagentFold,
-} from '../../shared/subagents';
+} from '../../../shared/subagents';
 import { createWorkflowUsageIngest, workflowAgentClaimOf } from './workflow-agents';
-import { parseLine, type TranscriptRecord } from '../../shared/transcript';
-import { tokensOf, totalCost, usageRecordsOf, type UsageRecord } from '../../shared/usage';
-import { splitTok } from '../../shared/cost';
-import type { TeamConfig, Sidecar } from '../../shared/roster';
-import type { InboxEntry } from '../../shared/mailbox';
-import { logError } from '../log';
-import { teamNameFromSessionId } from '../lifecycle';
-import { leanRun, parseWorkflowJournal, parseWorkflowRun } from '../workflow';
+import { parseLine, type TranscriptRecord } from '../../../shared/transcript';
+import { tokensOf, totalCost, usageRecordsOf, type UsageRecord } from '../../../shared/usage';
+import { splitTok } from '../../../shared/cost';
+import type { TeamConfig, Sidecar } from '../../../shared/roster';
+import type { InboxEntry } from '../../../shared/mailbox';
+import { logError } from '../../log';
+import { teamNameFromSessionId } from '../../lifecycle';
+import { leanRun, parseWorkflowJournal, parseWorkflowRun } from './workflow-files';
 
 export const DEFAULT_SWEEP_MS = 5000;
 /**
@@ -385,7 +386,7 @@ function teammateIdentityOf(
   return undefined;
 }
 
-export function startFileIngest(store: Store, config: IngestConfig): FileIngest {
+export function startFileIngest(store: EventSink, config: IngestConfig): FileIngest {
   const { paths } = config;
   const leadName = config.leadName ?? 'team-lead';
   let teamName = config.teamName;

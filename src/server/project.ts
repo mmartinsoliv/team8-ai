@@ -199,7 +199,7 @@ function memoisable(rec: TranscriptRecord): boolean {
  * The inner Map adds the AGENT to the key, needed now that a diff-bearing line
  * carries `Diff.agent`. A record is in practice only ever read for the one
  * agent whose file it came from — every `store.append('transcript', …, agent)`
- * call in ingest/files.ts resolves and fixes that agent before any record from
+ * call in harness/claude/files.ts resolves and fixes that agent before any record from
  * the read reaches the store — but keying on the record alone would make that
  * an invariant this file has to keep re-proving against ingest's attribution
  * logic forever. Keying on both instead makes a wrong agent structurally

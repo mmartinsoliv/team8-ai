@@ -4,7 +4,6 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { isPidAlive, recycledSpares } from '../../lifecycle';
 import { logError } from '../../log';
-import { autoTeam, teamOfSession } from '../../watch';
 import { readJsonSafe } from '../../watch/jsonfile';
 import type { PastSession, SessionRow, TeamSummary } from '../../../shared/domain';
 import type { TeamConfig } from '../../../shared/roster';
@@ -19,47 +18,6 @@ const execFileAsync = promisify(execFile);
  * picker and for the `auto` watch.
  */
 export const IDLE_GRACE_MS = 10 * 60 * 1000;
-
-export interface DiscoveredTeam {
-  teamName: string;
-  leadSessionId: string;
-  projectSlug: string;
-}
-
-function toDiscovered(config: TeamConfig): DiscoveredTeam {
-  const leadCwd = config.members.find((m) => m.agentId === config.leadAgentId)?.cwd ?? '';
-  return {
-    teamName: config.name,
-    leadSessionId: config.leadSessionId,
-    projectSlug: leadCwd.replace(/[^a-zA-Z0-9]/g, '-'),
-  };
-}
-
-export async function discoverTeam(
-  teamsRoot: string,
-  sessionsRoot: string,
-  explicitTeam?: string,
-  opts: { session?: string; projectsRoot?: string } = {},
-): Promise<DiscoveredTeam | null> {
-  if (explicitTeam) {
-    // The launcher can name a team before its directory exists at all (it
-    // announces before the spawn that creates config.json). Falling through
-    // to the scan below would let discovery latch onto a different,
-    // already-existing team and never let go — worse than reporting unknown.
-    const config = await readJsonSafe<TeamConfig>(path.join(teamsRoot, explicitTeam, 'config.json'));
-    return config ? toDiscovered(config) : null;
-  }
-
-  const walk = await walkTeams(teamsRoot, sessionsRoot, '', opts.projectsRoot);
-  // A named session is shown as itself unless it drives a team — any other
-  // team on the machine is somebody else's work.
-  const best = opts.session
-    ? teamOfSession(walk.teams, walk.drivers, await forkChainOf(opts.projectsRoot, opts.session))
-    : autoTeam(walk.teams);
-  if (!best) return null;
-  const config = await readJsonSafe<TeamConfig>(path.join(teamsRoot, best.name, 'config.json'));
-  return config ? toDiscovered(config) : null;
-}
 
 /**
  * Session ids whose recorded pid is still running. The file is named for the

@@ -1,10 +1,8 @@
 import os from 'node:os';
 import path from 'node:path';
-import { promises as fs } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { openStore, type Store, type EventKind, type StoredEvent } from './store';
 import { project, transcriptHistory, transcriptLineText } from './project';
-import { startFileIngest, type FileIngest } from './ingest/files';
 import { createHookHandlers } from './ingest/hooks';
 import { createPermits } from './control/permits';
 import { createOutbox } from './control/outbox';
@@ -14,21 +12,14 @@ import { createStream, type StreamHub } from './stream';
 import { foldWorkflows, modeOf } from './workflow';
 import { createBootingServer, createHttpHandler, listen, type SelectTeamOutcome } from './http';
 import { createPlanReader } from './plan';
-import { readJsonSafe } from './watch/jsonfile';
-import { autoTeam, teamOfSession } from './watch';
 import { installedVersion, readBuildInfo, withInstalled } from './build-info';
 import { recordPathFor, writeConsoleRecord } from './console-record';
 import { checkClaudeVersion, readClaudeVersion, runSetup } from './setup';
 import { logError, logInfo } from './log';
 import { runMeasure } from './measure/cli';
-import type { TeamConfig } from '../shared/roster';
-import {
-  discoverTeam, forkChainOf, modeOfSession, readSessions, sessionProjectDir, walkTeams, workflowScriptOf,
-  type SessionFacts, type TeamWalk,
-} from './harness/claude/discovery';
 import { createClaudeHarness } from './harness/claude';
-import { transcriptMeta } from './harness/claude/transcript-meta';
-import { createRegistry, markCurrent } from './harness/registry';
+import type { Feed, Harness, Look, ResumeMarker, SessionTarget, TargetFacts } from './harness/contract';
+import { createRegistry, markCurrent, type Looks } from './harness/registry';
 import { parseSessionKey } from '../shared/harness';
 import { higherMode, observedModeOf, type SessionMode } from '../shared/session-mode';
 import type { DecidedMode, SessionRow, TeamState, Watching, WorkflowRun } from '../shared/domain';
@@ -40,7 +31,7 @@ export const DEFAULT_PORT = 4823;
  * it, and it costs one readdir over ~/.claude/teams.
  */
 export const FOLLOW_INTERVAL_MS = 3000;
-/** How long a read-only secondary stream outlives its last tab, so a reload does not rebuild its ingest. */
+/** How long a read-only secondary stream outlives its last tab, so a reload does not rebuild its feed. */
 export const SECONDARY_IDLE_MS = 30_000;
 /**
  * Follower ticks with no Claude session running before the console stops
@@ -63,7 +54,7 @@ export interface Cli {
   /**
    * The session whose workflow runs to read. A session that never formed a team
    * has no config.json to discover, so this is the only way to scope its runs —
-   * without it the ingest fails closed and workflow mode is unreachable.
+   * without it the feed fails closed and workflow mode is unreachable.
    */
   session?: string;
   /**
@@ -138,14 +129,17 @@ export function parseArgs(argv: string[]): Cli {
 /**
  * A store wrapper that only writes while its generation is the current one.
  *
- * `FileIngest.close()` stops the timers and the watchers, but it does not stop
- * work already in flight: `sweep()` tests its `closed` flag between files, so
- * the file it is awaiting completes, and a debounced watcher callback that has
- * already fired never tests it at all. A retired ingest therefore keeps writing
- * — measured, one roster row landing in the NEXT team's log — and its `onTeam`
- * can call `setTeam` and yank the console back to the team the operator just
- * left, with nothing on screen to explain it. Since the generation is bumped
- * BEFORE close(), everything already scheduled is inert from that instant.
+ * A feed's `close()` need not stop work already in flight. Claude Code's file
+ * reader is the case in point: `close()` stops the timers and the watchers,
+ * but `sweep()` tests its `closed` flag between files, so the file it is
+ * awaiting completes, and a debounced watcher callback that has already fired
+ * never tests it at all. A retired feed therefore keeps writing — measured,
+ * one roster row landing in the NEXT team's log — and its `onTarget` could
+ * yank the console back to the team the operator just left, with nothing on
+ * screen to explain it; `openTarget` checks the generation there too. Its
+ * resume marker covers only what was in the log when `close()` returned, so a
+ * read let through here would land twice on a return. Since the generation is
+ * bumped BEFORE close(), everything already scheduled is inert from that instant.
  */
 export function fencedSink(live: Store, generation: number, current: () => number): Store {
   const mine = () => generation === current();
@@ -200,7 +194,8 @@ function modesOnFrame(
   };
 }
 
-export async function main(argv: string[]): Promise<number> {
+/** `extra` adapters come after Claude Code's. Only tests pass any. */
+export async function main(argv: string[], extra: readonly Harness[] = []): Promise<number> {
   const cli = parseArgs(argv);
 
   if (cli.command === 'measure') {
@@ -233,7 +228,7 @@ export async function main(argv: string[]): Promise<number> {
   const guard = checkClaudeVersion(await readClaudeVersion());
   console.log(guard.ok ? guard.message : `warning: ${guard.message}`);
 
-  // Claimed before the store and the boot sweep, which take seconds on a busy
+  // Claimed before the store and the boot load, which take seconds on a busy
   // ~/.claude. A closed port for that long sends every hook's POST on to
   // console-restart.sh, and each restart it spawned raced this one for the port,
   // writing into the team log before it lost.
@@ -246,22 +241,17 @@ export async function main(argv: string[]): Promise<number> {
     process.exit(1);
   }
 
-  const teamsRoot = path.join(cli.claudeHome, 'teams');
-  const sessionsRoot = path.join(cli.claudeHome, 'sessions');
-  const projectsRoot = path.join(cli.claudeHome, 'projects');
-  setTeamsRoot(teamsRoot);
-  const claude = createClaudeHarness({ teams: teamsRoot, sessions: sessionsRoot, projects: projectsRoot });
-  const registry = createRegistry([claude]);
+  // The mailbox still writes there itself, until messaging moves behind the adapter (#6).
+  setTeamsRoot(path.join(cli.claudeHome, 'teams'));
+  const claude = createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd });
+  const registry = createRegistry([claude, ...extra]);
 
-  const discovered = await discoverTeam(teamsRoot, sessionsRoot, cli.team, { session: cli.session, projectsRoot });
-  // --team can name a team whose config.json has not been written yet (the
-  // launcher announces before the spawn that creates it); discoverTeam then
-  // reports unknown rather than guessing, so fall back to the name itself —
-  // the ingest below picks up the directory once it appears.
-  const teamName = discovered?.teamName ?? cli.team;
-  let leadSessionId = discovered?.leadSessionId ?? cli.session;
+  // A team can be named before its config.json is written (the launcher
+  // announces before the spawn that creates it); the feed below picks it up.
+  const booted = await registry.initial({ team: cli.team, session: cli.session });
+  let leadSessionId = booted?.session || undefined;
 
-  const store = openStore(cli.dbPath, teamName ?? '');
+  const store = openStore(cli.dbPath, booted?.team ?? '');
   const permits = createPermits();
   const outbox = createOutbox();
 
@@ -274,7 +264,7 @@ export async function main(argv: string[]): Promise<number> {
   const plans = createPlanReader();
 
   // A switch is reading its target in, and the select routes answer 409 until
-  // it lands. Declared ahead of `publish`, which the boot sweep already calls.
+  // it lands. Declared ahead of `publish`, which the boot load already calls.
   let switching = false;
   let build = await readBuildInfo(fileURLToPath(import.meta.url), cli.claudeHome);
   // What the operator asked to see. currentTeam/currentSession below record what
@@ -329,7 +319,8 @@ export async function main(argv: string[]): Promise<number> {
       mode: modeOf(team.agents.length, workflows),
       ...modesOnFrame(team, workflows, rows, currentSession || leadSessionId, currentTeam, leadFacts),
       switching,
-      leadReachable: leadSessionId !== undefined && outbox.reachable(leadSessionId),
+      // '' is no session: a team whose config names no lead has none to reach.
+      leadReachable: !!leadSessionId && outbox.reachable(leadSessionId),
       watching,
       build,
       workflows,
@@ -356,115 +347,89 @@ export async function main(argv: string[]): Promise<number> {
     close: () => store.close(),
   };
 
-  // The ingest's licence to write — see fencedSink.
+  // The feed's licence to write — see fencedSink.
   let generation = 0;
   // The authoritative answer to "which team is showing". NOT state().teamName,
-  // which is '' for the whole window between setTeam and the sweep landing.
-  let currentTeam = teamName ?? '';
+  // which is '' for the whole window between setTeam and the load landing.
+  let currentTeam = booted?.team ?? '';
   // The session the console is scoped to when there is no team at all — set at
   // boot by `--session`, and by selectSession below. Kept apart from
   // `currentTeam` so neither mode's no-op check can answer for the other.
-  let currentSession = teamName ? '' : (leadSessionId ?? '');
+  let currentSession = booted?.team ? '' : (leadSessionId ?? '');
   // The picker's rows, as of the follower's last tick, and their JSON so a
-  // tick that changed nothing publishes nothing. Not `sessions`: several
-  // closures below bind that name to `readSessions()`.
+  // tick that changed nothing publishes nothing.
   let liveRows: SessionRow[] | undefined;
   let liveRowsJson = '';
-  // Tail states and usage ledger per target, handed from the ingest that
-  // served a target to the next one opened for it: the store keeps the
-  // events, this keeps the offsets and what they were already billed, and a
-  // switch back then pumps only what was appended since.
-  const carryByTarget = new Map<string, ReturnType<FileIngest['close']>>();
+  // What each target's last feed left on close, handed to the next one opened
+  // for it: the store keeps the events, this keeps where reading stopped, and a
+  // switch back then reads only what was appended since.
+  const markers = new Map<string, ResumeMarker>();
 
-  const ingestPaths = {
-    projects: projectsRoot,
-    teams: teamsRoot,
-    tasks: path.join(cli.claudeHome, 'tasks'),
-    sessions: sessionsRoot,
-  };
-  const startIngest = (
-    gen: number,
-    team: string | undefined,
-    lead: string | undefined,
-    carry?: ReturnType<FileIngest['close']>,
-  ) =>
-    startFileIngest(fencedSink(live, gen, () => generation), {
-      paths: ingestPaths,
-      teamName: team,
-      leadSessionId: lead,
-      sessionOnly: team === undefined && lead !== undefined,
-      adoptExistingTeams: false,
-      ...carry,
-      onTeam: (info) => {
+  const openTarget = (gen: number, target: SessionTarget | undefined): Feed =>
+    // With nothing to show yet, what forms next is a Claude Code team.
+    (registry.find(target?.session ?? '') ?? claude).open(target, fencedSink(live, gen, () => generation), {
+      marker: target && markers.get(target.key),
+      onTarget: ({ team, session }) => {
         if (gen !== generation) return;
-        store.setTeam(info.teamName);
-        currentTeam = info.teamName;
-        leadSessionId = info.leadSessionId;
-      },
-      onLeadSession: (id) => {
-        if (gen === generation) leadSessionId = id;
+        if (team !== undefined) {
+          store.setTeam(team);
+          currentTeam = team;
+        }
+        leadSessionId = session;
       },
     });
 
   // `let`, so the closures below — and `stop`'s close, and the hook's drain —
-  // follow the rebind instead of staying frozen on the boot ingest.
-  // `leadSessionId`, not `discovered?.leadSessionId`: with no team to discover
-  // the only session id we have is the one `--session` named, and the ingest
-  // scopes workflow runs on it.
-  let ingest = startIngest(generation, teamName, leadSessionId);
-  await ingest.sweep();
+  // follow the rebind instead of staying frozen on the boot feed.
+  let feed = openTarget(generation, booted);
+  await feed.load();
 
   /**
    * Session name, branch, mode and plan read off disk for the CURRENT team, refreshed by
    * the follower. A floor under the `statusline` hook, which is optional.
    */
-  let leadFacts: { sessionName?: string; branch?: string } & ModeFacts = {};
+  let leadFacts: TargetFacts = {};
 
   /**
-   * The same facts a picker row carries, read off the session's own transcript
-   * and sidecar — for a target `followRealTeam`'s listing has no row for,
-   * because its process is not running. `members` is its team's roster.
+   * The facts a picker row carries, for a target the listing has no row for
+   * because its process is not running. Undefined when they cannot be read,
+   * which never stops a session from opening.
    */
-  const leadFactsOf = async (id: string | undefined, members = 1, read?: SessionFacts): Promise<typeof leadFacts> => {
-    if (!id && members < 2) return {};
-    const sessions = read ?? (await readSessions(sessionsRoot));
-    const dir = id ? await sessionProjectDir(projectsRoot, id, sessions.cwds.get(id)) : null;
-    const meta: { title?: string; branch?: string; mode?: DecidedMode } = dir
-      ? await transcriptMeta(`${dir}.jsonl`)
-      : {};
-    return {
-      sessionName: sessions.names.get(id ?? '') ?? meta.title,
-      branch: meta.branch,
-      plannedMode: meta.mode,
-      ...(dir || members >= 2 ? { observedMode: (await modeOfSession(dir, members)).observedMode } : {}),
-    };
+  const factsOf = async (
+    session: string,
+    members = 1,
+    look: Look | undefined = registry.find(session)?.look(),
+  ): Promise<TargetFacts | undefined> => {
+    try {
+      return await look?.facts(session, members);
+    } catch (err) {
+      logError(`read ${session}`, err);
+      return undefined;
+    }
   };
 
   /**
    * A tab on `/s/<id>` whose session is not the one on screen. The console
    * itself stays single-target — controls, hooks and the follower all aim at
    * the session on screen — so the extra tab gets a read-only view of its own:
-   * a file-only ingest into a scratch store and a stream hub of its own, torn
+   * a feed of its own into a scratch store and a stream hub of its own, torn
    * down once no tab has read it for a while. The session's per-target log
    * belongs to the console on screen, hence the scratch store.
    */
   interface Secondary {
     hub: StreamHub;
-    /** Reads its session's facts again, then publishes. `read` is the caller's own read of the sessions. */
-    refresh(read?: SessionFacts): Promise<void>;
+    /** Reads its session's facts again, then publishes. `looks` is the follower's own read. */
+    refresh(looks: Looks): Promise<void>;
     close(): void;
   }
   const secondaries = new Map<string, Promise<Secondary | null>>();
   const openSecondary = async (sessionId: string): Promise<Secondary | null> => {
-    const walk = await walkTeams(teamsRoot, sessionsRoot, sessionId, projectsRoot);
-    const team = teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, sessionId));
-    if (!team && !(await sessionProjectDir(projectsRoot, sessionId, walk.sessions.cwds.get(sessionId)))) return null;
-    // Who the frames are about: a fork of a lead shows that lead's team. An
-    // ended driver of a re-keyed team is known only by the id the tab asked for.
-    const driver = team ? walk.drivers.get(team.name) : undefined;
-    const about = driver && (await sessionProjectDir(projectsRoot, driver, walk.sessions.cwds.get(driver))) ? driver : sessionId;
+    const harness = registry.find(sessionId);
+    const look = harness?.look();
+    const target = await look?.resolve(sessionId);
+    if (!harness || !target?.known) return null;
     // An ended session has no row to read these from.
-    let ownFacts = await leadFactsOf(about);
+    let ownFacts = (await factsOf(target.about, 1, look)) ?? {};
     const own = openStore(cli.dbPath, '');
     const snapshot = (): TeamState => {
       const events = own.replay();
@@ -472,7 +437,7 @@ export async function main(argv: string[]): Promise<number> {
       const workflows = foldWorkflows(events);
       return {
         ...state,
-        leadSessionId: state.leadSessionId || (team?.leadSessionId || sessionId),
+        leadSessionId: state.leadSessionId || target.session,
         harness: parseSessionKey(sessionId).harness,
         harnesses: registry.infos,
         mode: modeOf(state.agents.length, workflows),
@@ -482,40 +447,27 @@ export async function main(argv: string[]): Promise<number> {
         // marks its picker row from these.
         watching: { kind: 'session', id: sessionId },
         leadReachable: false,
-        ...modesOnFrame(state, workflows, liveRows && markCurrent(liveRows, sessionId, team?.name ?? ''), about, team?.name, ownFacts),
+        ...modesOnFrame(state, workflows, liveRows && markCurrent(liveRows, sessionId, target.team ?? ''), target.about, target.team, ownFacts),
       };
     };
     const secHub = createStream(snapshot);
-    const sink: Store = {
+    const secFeed = harness.open(target, {
       append(kind, payload, agent) {
         const ev = own.append(kind, payload, agent);
         secHub.publish();
         return ev;
       },
       replay: () => own.replay(),
-      setTeam: () => {},
-      close: () => {},
-    };
-    const secIngest = startFileIngest(sink, {
-      paths: ingestPaths,
-      teamName: team?.name,
-      leadSessionId: team ? team.leadSessionId || sessionId : sessionId,
-      sessionOnly: !team,
-      adoptExistingTeams: false,
     });
-    await secIngest.sweep();
+    await secFeed.load();
     return {
       hub: secHub,
-      async refresh(read) {
-        try {
-          ownFacts = await leadFactsOf(about, 1, read);
-        } catch (err) {
-          logError(`read ${about}`, err);
-        }
+      async refresh(looks) {
+        ownFacts = (await factsOf(target.about, 1, looks.get(harness.info.id))) ?? ownFacts;
         secHub.publish();
       },
       close() {
-        secIngest.close();
+        secFeed.close();
         secHub.close();
         own.close();
       },
@@ -607,7 +559,7 @@ export async function main(argv: string[]): Promise<number> {
   };
 
   /**
-   * Stops the ingest on screen and keeps what it leaves under its own target.
+   * Stops the feed on screen and keeps what it leaves under its own target.
    *
    * A console booted on a session logs to a scratch file, and the store hands a
    * scratch file's events to whatever it is pointed at next. That is right only
@@ -616,53 +568,60 @@ export async function main(argv: string[]): Promise<number> {
    * would show up in the target's log and be missing on the way back.
    */
   const leaveTarget = (asked?: string): void => {
-    const carry = ingest.close();
+    const marker = feed.close();
     if (currentSession !== '' && asked === currentSession) {
-      // Its events go with it, so the offsets into them are no use to a return.
-      carryByTarget.delete(currentSession);
+      // Its events go with it, so the marker into them is no use to a return.
+      markers.delete(currentSession);
       return;
     }
     if (currentSession !== '') store.setTeam(currentSession);
-    carryByTarget.set(currentTeam || currentSession, carry);
+    markers.set(currentTeam || currentSession, marker);
   };
 
   /**
-   * Only the ingest is rebuilt. The store is RE-POINTED: setTeam already clears
-   * the events, loads the target team's log and hands the owner stamp over,
-   * while reopening it would orphan the hub's snapshot closure, `live`, and the
-   * hook handlers' destructured copy. The rebuild is what matters for the
-   * ingest: its mtime marks alone would make the new team's config.json look
-   * already-seen, and the sweep would skip it forever.
+   * Only the feed is rebuilt. The store is RE-POINTED: setTeam already clears
+   * the events, loads the target's log and hands the owner stamp over, while
+   * reopening it would orphan the hub's snapshot closure, `live`, and the hook
+   * handlers' destructured copy. The rebuild is what matters for the feed: the
+   * file reader's mtime marks alone would make the new team's config.json look
+   * already-seen, and its sweep would skip it forever.
+   *
+   * A session with no team gets a log named for the SESSION: `setTeam` is what
+   * clears the previous target's events, and a session key passes its name
+   * gate, so the session gets the per-target log every team already gets.
+   * `currentTeam` stays empty — there is no team to highlight in the picker.
    */
-  const retarget = async (team: string, lead: string, facts: typeof leadFacts, asked?: string, tab?: string): Promise<void> => {
+  const moveTo = async (target: SessionTarget, facts: TargetFacts, asked?: string, tab?: string): Promise<void> => {
     // Tells the picker a switch is loading, so it shuts instead of offering a
     // pick the select route would refuse.
     hub.publish();
     const gen = ++generation;
-    leaveTarget(asked);
-    store.setTeam(team);
-    leadSessionId = lead;
-    currentTeam = team;
-    currentSession = '';
+    // Only a team can have been formed by the session on screen.
+    leaveTarget(target.team === undefined ? undefined : asked);
+    store.setTeam(target.key);
+    leadSessionId = target.session;
+    currentTeam = target.team ?? '';
+    currentSession = target.team === undefined ? target.session : '';
     // With the rest of the target, not at the follower's next tick: until then
     // the header would show the session you just left, or a mode worked out
     // from a log that has not been read in yet.
     leadFacts = facts;
-    ingest = startIngest(gen, team, lead, carryByTarget.get(team));
-    // Answering before the sweep lands would return a console with no team name
+    feed = openTarget(gen, target);
+    // Answering before the history lands would return a console with no team name
     // — which is also what http.ts's team() reads, so a control request racing
     // that window would throw inside sendToInbox's name guard.
-    await ingest.sweep();
-    await rehome(lead, asked, tab);
+    await feed.load();
+    await rehome(target.session, asked, tab);
     hub.publish();
   };
 
-  /** Whether `team` is the one `session` drives; a re-keyed team's config names another lead. */
-  const formedBy = async (team: string, lead: string, session: string): Promise<boolean> => {
+  const shows = (target: SessionTarget): boolean => target.key === (currentTeam || currentSession);
+
+  /** Whether `target` is the team `session` drives; a re-keyed team's config names another lead. */
+  const formedBy = async (target: SessionTarget, session: string): Promise<boolean> => {
     if (session === '') return false;
-    if (lead === session) return true;
-    const walk = await walkTeams(teamsRoot, sessionsRoot, session, projectsRoot);
-    return teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, session))?.name === team;
+    if (target.session === session) return true;
+    return (await registry.find(target.session)?.look().resolve(session))?.team === target.team;
   };
 
   /** Picking the team on screen again is answered at once, so it can land while a switch away is still reading. */
@@ -671,8 +630,8 @@ export async function main(argv: string[]): Promise<number> {
   });
 
   const selectTeam = async (team: string): Promise<SelectTeamOutcome> => {
-    // A rebuild for nothing is visible, not just wasteful: a fresh ingest has no
-    // config until its sweep lands, so the console would blink empty.
+    // A rebuild for nothing is visible, not just wasteful: a fresh feed has no
+    // config until its history lands, so the console would blink empty.
     if (team === currentTeam) {
       watch({ kind: 'team', name: team });
       return { ok: true, changed: false };
@@ -687,28 +646,13 @@ export async function main(argv: string[]): Promise<number> {
     switching = true;
     const before = watching;
     try {
-      let exists = false;
-      try {
-        exists = (await fs.stat(path.join(teamsRoot, team))).isDirectory();
-      } catch {
-        // Absent, or vanished under us — either way there is nothing to show.
-      }
-      if (!exists) return { ok: false, reason: 'missing', message: `no team ${team}` };
-
-      const config = await readJsonSafe<TeamConfig>(path.join(teamsRoot, team, 'config.json'));
-      if (!config || typeof config.name !== 'string' || !Array.isArray(config.members)) {
-        logError(`select ${team}`, new Error('config.json is missing or unreadable'));
-        return {
-          ok: false,
-          reason: 'missing',
-          message: `teams/${team}/config.json is missing or unreadable`,
-        };
-      }
-      const lead = typeof config.leadSessionId === 'string' ? config.leadSessionId : '';
-      const asked = (await formedBy(team, lead, currentSession)) ? currentSession : undefined;
-      const facts = await factsOf({ team, lead, members: config.members.length });
+      const found = await registry.resolveTeam(team);
+      if ('missing' in found) return { ok: false, reason: 'missing', message: found.missing };
+      const { target } = found;
+      const asked = (await formedBy(target, currentSession)) ? currentSession : undefined;
+      const facts = (await factsOf(target.session, target.members)) ?? {};
       if (watching !== before) return overtaken(team);
-      await retarget(team, lead, facts, asked);
+      await moveTo(target, facts, asked);
       watch({ kind: 'team', name: team });
       return { ok: true, changed: true };
     } finally {
@@ -718,63 +662,13 @@ export async function main(argv: string[]): Promise<number> {
     }
   };
 
-  /**
-   * The same rebuild as `retarget`, aimed at a session with no team — a session
-   * that drives a team directory never gets here, `selectSession` opens it AS
-   * that team. The store is re-pointed at a log named for the SESSION:
-   * `setTeam` is what clears the previous target's events, and a session id
-   * passes its name gate, so the session gets the per-target log every team
-   * already gets. `currentTeam` stays empty — there is no team to highlight in
-   * the picker.
-   */
-  const retargetSession = async (sessionId: string, facts: typeof leadFacts, tab?: string): Promise<void> => {
-    hub.publish();
-    const gen = ++generation;
-    leaveTarget();
-    store.setTeam(sessionId);
-    leadSessionId = sessionId;
-    currentTeam = '';
-    currentSession = sessionId;
-    leadFacts = facts;
-    ingest = startIngest(gen, undefined, sessionId, carryByTarget.get(sessionId));
-    await ingest.sweep();
-    await rehome(sessionId, sessionId, tab);
-    hub.publish();
-  };
-
-  type Target = { team: string; lead: string; members: number } | { session: string };
-
-  /**
-   * Read before a switch starts, so it can put them on the frame together with
-   * the target. A target whose transcript cannot be read still opens.
-   */
-  const factsOf = async (target: Target, read?: SessionFacts): Promise<typeof leadFacts> => {
-    try {
-      return 'team' in target ? await leadFactsOf(target.lead, target.members, read) : await leadFactsOf(target.session, 1, read);
-    } catch (err) {
-      logError('read the target of a switch', err);
-      return {};
-    }
-  };
-
   /** Where the watch says the console should be; undefined means stay put. */
-  const targetOf = async (walk: TeamWalk): Promise<Target | undefined> => {
+  const targetOf = async (looks: Looks): Promise<SessionTarget | undefined> => {
     if (watching.kind === 'team') return undefined;
-    if (watching.kind === 'session') {
-      const id = watching.id;
-      const team = teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, id));
-      return team ? { team: team.name, lead: team.leadSessionId || id, members: team.members } : { session: id };
-    }
-    if (walk.teams.some((t) => t.name === currentTeam && t.members >= 2 && t.live)) return undefined;
-    const team = autoTeam(walk.teams);
-    return team ? { team: team.name, lead: team.leadSessionId, members: team.members } : undefined;
+    if (watching.kind === 'auto') return registry.preferred(looks, currentTeam);
+    // Not known yet is still the session to show: its feed waits for its files.
+    return looks.get(parseSessionKey(watching.id).harness)?.resolve(watching.id);
   };
-
-  const shows = (target: Target): boolean =>
-    'team' in target ? target.team === currentTeam : currentTeam === '' && target.session === currentSession;
-
-  const moveTo = (target: Target, facts: typeof leadFacts, asked?: string, tab?: string): Promise<void> =>
-    'team' in target ? retarget(target.team, target.lead, facts, asked, tab) : retargetSession(target.session, facts, tab);
 
   const selectSession = async (sessionId: string, tab?: string): Promise<SelectTeamOutcome> => {
     if (switching) {
@@ -787,18 +681,13 @@ export async function main(argv: string[]): Promise<number> {
     switching = true;
     const before = watching;
     try {
-      const walk = await walkTeams(teamsRoot, sessionsRoot, sessionId, projectsRoot);
-      const team = teamOfSession(walk.teams, walk.drivers, await forkChainOf(projectsRoot, sessionId));
-      if (!team && !(await sessionProjectDir(projectsRoot, sessionId, walk.sessions.cwds.get(sessionId)))) {
-        return { ok: false, reason: 'missing', message: `no session ${sessionId}` };
-      }
-      const target: Target = team
-        ? { team: team.name, lead: team.leadSessionId || sessionId, members: team.members }
-        : { session: sessionId };
-      const facts = shows(target) ? {} : await factsOf(target, walk.sessions);
+      const look = registry.find(sessionId)?.look();
+      const target = await look?.resolve(sessionId);
+      if (!target?.known) return { ok: false, reason: 'missing', message: `no session ${sessionId}` };
+      const facts = shows(target) ? {} : ((await factsOf(target.session, target.members, look)) ?? {});
       if (watching !== before) return overtaken(sessionId);
       watch({ kind: 'session', id: sessionId });
-      // Rebuilding what is already on screen would blank it for a whole sweep,
+      // Rebuilding what is already on screen would blank it for a whole load,
       // but the tab that asked may still be reading another session.
       if (shows(target)) {
         if (tab) await claimTab(tab, sessionId);
@@ -817,7 +706,7 @@ export async function main(argv: string[]): Promise<number> {
     if (stopping) return;
     stopping = true;
     clearInterval(follower);
-    ingest.close();
+    feed.close();
     hub.close();
     server.close();
     store.close();
@@ -841,7 +730,7 @@ export async function main(argv: string[]): Promise<number> {
       readOnly: cli.readOnly,
       leadSessionId: () => leadSessionId,
       publish: () => hub.publish(),
-      onAgentActivity: (agent) => void ingest.drainAgent(agent),
+      onAgentActivity: (agent) => void feed.activity(agent),
       // Respond first: the hook's curl treats a dropped reply as a crash and
       // runs console-restart.sh, which would bring this console straight back.
       onSessionEnd: (sid) =>
@@ -859,17 +748,12 @@ export async function main(argv: string[]): Promise<number> {
     history: (agent: string) => transcriptHistory(store.replay(), agent),
     lineText: (agent: string, id: string) => transcriptLineText(store.replay(), agent, id),
     planTask: (n: number) => plans.task(n),
-    // Only the lead session's own directory is searched: that is the session
-    // the ingest scopes runs to, so a run on the frame is a run under it.
+    // Only the lead session's own runs are searched: that is the session the
+    // feed scopes runs to, so a run on the frame is a run under it.
     workflowScript: async (runId: string) => {
+      const lead = leadSessionId ?? '';
       const known = new Set(foldWorkflows(store.replay()).map((run) => run.runId));
-      const sessions = await readSessions(sessionsRoot);
-      const dir = await sessionProjectDir(
-        projectsRoot,
-        leadSessionId ?? '',
-        sessions.cwds.get(leadSessionId ?? '') ?? cli.cwd,
-      );
-      return dir ? workflowScriptOf(dir, runId, known) : null;
+      return (await registry.find(lead)?.workflowScript?.(lead, runId, known)) ?? null;
     },
     selectTeam,
     selectSession,
@@ -887,7 +771,7 @@ export async function main(argv: string[]): Promise<number> {
   /**
    * A console can be running before the team it should show even exists: the
    * launcher starts it on PreToolUse, BEFORE the spawn that writes config.json,
-   * and Claude Code gives each new team a fresh directory. The ingest only ever
+   * and Claude Code gives each new team a fresh directory. The feed only ever
    * learns one team — handleTeamsJson ignores every other directory once it has
    * one — so without this the console sat on whatever it guessed at startup
    * while the real team filled up beside it, and teammates never appeared.
@@ -898,14 +782,13 @@ export async function main(argv: string[]): Promise<number> {
   let idleTicks = 0;
   const followRealTeam = async (): Promise<void> => {
     if (switching) return;
-    // Snapshotted before the listing awaits: retarget/retargetSession bump
-    // `generation` synchronously as their first act, so a switch that starts
+    // Snapshotted before the listing awaits: moveTo bumps
+    // `generation` synchronously as its first act, so a switch that starts
     // and finishes entirely during the listing below is detectable here even
     // though it also resets `switching` back to false before we resume — the
-    // same bug `onTeam`'s `gen !== generation` check guards against.
+    // same bug `onTarget`'s `gen !== generation` check guards against.
     const gen = generation;
-    const { rows, running, complete } = await registry.listLive(currentTeam || currentSession);
-    const walk = claude.lastWalk();
+    const { rows, running, complete, looks } = await registry.listLive(currentTeam || currentSession);
     // `claude plugin update` can land a newer build while this one serves.
     build = withInstalled(build, await installedVersion(cli.claudeHome));
 
@@ -917,9 +800,10 @@ export async function main(argv: string[]): Promise<number> {
     // below it showed the real name. A target that is not live has no row, so
     // its facts come off its own transcript.
     const mine = rows.find((r) => r.current);
+    const shown = (currentTeam ? leadSessionId : currentSession) ?? '';
     const facts = mine
       ? { sessionName: mine.title, branch: mine.branch, observedMode: mine.observedMode, plannedMode: mine.plannedMode }
-      : await leadFactsOf(currentTeam ? leadSessionId : currentSession);
+      : ((await factsOf(shown, 1, looks.get(parseSessionKey(shown).harness))) ?? leadFacts);
     // A switch that landed while the reads above awaited has set its own facts;
     // these are the previous target's, and the rows' `current` flags with them.
     if (gen !== generation) return;
@@ -943,21 +827,21 @@ export async function main(argv: string[]): Promise<number> {
       liveRowsJson = json;
       hub.publish();
       // The read-only tabs draw the same rows, and one of them may have lost its own.
-      for (const pending of secondaries.values()) void pending.then((sec) => sec?.refresh(walk?.sessions), () => {});
+      for (const pending of secondaries.values()) void pending.then((sec) => sec?.refresh(looks), () => {});
     } else if (learned) {
       hub.publish();
     }
 
     // A select can claim `switching` and move the watch while the reads above
-    // await, before its retarget bumps `generation`; moving now would race it.
+    // await, before its moveTo bumps `generation`; moving now would race it.
     const asked = watching;
-    const target = walk ? await targetOf(walk) : undefined;
+    const target = await targetOf(looks);
     if (!target || shows(target)) return;
-    const found = await factsOf(target, walk?.sessions);
+    const found = (await factsOf(target.session, target.members, looks.get(parseSessionKey(target.session).harness))) ?? {};
     if (switching || gen !== generation || watching !== asked || shows(target)) return;
     switching = true;
     try {
-      logInfo(`following ${'team' in target ? target.team : target.session}`);
+      logInfo(`following ${target.key}`);
       await moveTo(target, found, asked.kind === 'session' ? asked.id : undefined);
     } catch (err) {
       logError('follow', err);

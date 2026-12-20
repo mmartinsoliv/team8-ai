@@ -5,13 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentNameFrom } from './ingest/hooks';
-import { agentOfTranscript, TAIL_POLL_MS } from './ingest/files';
+import { agentOfTranscript, TAIL_POLL_MS } from './harness/claude/files';
 import { FOLLOW_INTERVAL_MS, IDLE_EXIT_TICKS } from './index';
+import { FAKE_AGENT, fakeRecord } from './harness/fake.testkit';
 import type { SessionRow, TeamState } from '../shared/domain';
 import type { Sidecar } from '../shared/roster';
 
 const FIXTURES = path.resolve(process.cwd(), 'fixtures');
 const ENTRY = fileURLToPath(new URL('./index.ts', import.meta.url));
+const FAKE_ENTRY = fileURLToPath(new URL('./harness/fake-server.testkit.ts', import.meta.url));
 const TSX = fileURLToPath(new URL('../../node_modules/.bin/tsx', import.meta.url));
 
 const TEAM = 'session-98b0b4a7';
@@ -156,8 +158,8 @@ async function writeTeamConfig(dir: string, team: string, leadSessionId: string,
   );
 }
 
-async function boot(claudeHome: string, extra: string[] = [], team: string | null = TEAM): Promise<string> {
-  const args = [TSX, ENTRY, '--claude-home', claudeHome, ...(team ? ['--team', team] : []), '--port', '0', ...extra];
+async function boot(claudeHome: string, extra: string[] = [], team: string | null = TEAM, entry = ENTRY): Promise<string> {
+  const args = [TSX, entry, '--claude-home', claudeHome, ...(team ? ['--team', team] : []), '--port', '0', ...extra];
   const proc = spawn(process.execPath, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -1705,6 +1707,69 @@ describe('which team a console boots onto', () => {
     expect((await selectSession(url, `codex__${SOLO_SESSION}`)).status).toBe(404);
     expect((await snapshot(url)).watching).toEqual({ kind: 'session', id: SOLO_SESSION });
   }, 20_000);
+
+  it('opens a session of another harness, follows it, and comes back to it with no record twice', async () => {
+    const dir = await emptyHome();
+    await fs.mkdir(path.join(dir, 'projects', SLUG), { recursive: true });
+    await liveSession(dir, SOLO_SESSION);
+    await fs.writeFile(
+      path.join(dir, 'projects', SLUG, `${SOLO_SESSION}.jsonl`),
+      assistantLine('44444444-4444-4444-4444-444444444444', SOLO_LINE),
+    );
+    await fs.mkdir(path.join(dir, 'codex'), { recursive: true });
+    const history = path.join(dir, 'codex', 'demo.jsonl');
+    await fs.writeFile(history, fakeRecord('said one'));
+    const url = await boot(dir, ['--session', SOLO_SESSION], null, FAKE_ENTRY);
+
+    expect((await sessionsOf(url)).map((r) => r.id).sort()).toEqual([SOLO_SESSION, 'codex__demo'].sort());
+    expect((await selectSession(url, 'codex__nobody')).status).toBe(404);
+
+    expect((await selectSession(url, 'codex__demo')).status).toBe(200);
+    const opened = await snapshot(url);
+    expect(opened.harness).toBe('codex');
+    expect(transcriptOf(opened, FAKE_AGENT)).toEqual(['said one']);
+    await fs.appendFile(history, fakeRecord('said two'));
+    expect(await waitForLine(url, FAKE_AGENT, 'said two', Date.now() + 5000)).toBe(true);
+
+    expect((await selectSession(url, SOLO_SESSION)).status).toBe(200);
+    // A feed of the session just left that still wrote would put this on the one opened.
+    await fs.appendFile(history, fakeRecord('said late'));
+    await new Promise((r) => setTimeout(r, 200));
+    const back = await snapshot(url);
+    expect(back.harness).toBe('claude');
+    expect(back.agents.flatMap((a) => a.transcript.map((l) => l.text))).toEqual([SOLO_LINE]);
+    // The frame draws no agent off its roster; the log, read by agent, would still hold one.
+    const leaked = (await (await fetch(`${url}/api/history?agent=${FAKE_AGENT}`)).json()) as { lines: unknown[] };
+    expect(leaked.lines).toEqual([]);
+
+    await fs.appendFile(history, fakeRecord('said three'));
+    expect((await selectSession(url, 'codex__demo')).status).toBe(200);
+    expect(transcriptOf(await snapshot(url), FAKE_AGENT)).toEqual(['said one', 'said two', 'said late', 'said three']);
+  }, 30_000);
+
+  it('gives a second tab a read-only view of a session of another harness', async () => {
+    const dir = await emptyHome();
+    await fs.mkdir(path.join(dir, 'projects', SLUG), { recursive: true });
+    await liveSession(dir, SOLO_SESSION);
+    await fs.mkdir(path.join(dir, 'codex'), { recursive: true });
+    const history = path.join(dir, 'codex', 'demo.jsonl');
+    await fs.writeFile(history, fakeRecord('said one'));
+    const url = await boot(dir, ['--session', SOLO_SESSION], null, FAKE_ENTRY);
+
+    const main = await openTab(url, SOLO_SESSION, 'one');
+    const second = await openTab(url, 'codex__demo', 'two');
+    try {
+      expect(second.first.harness).toBe('codex');
+      expect(second.first.readOnly).toBe(true);
+      await fs.appendFile(history, fakeRecord('said two'));
+      const state = await second.until((s) => transcriptOf(s, FAKE_AGENT).includes('said two'));
+      expect(transcriptOf(state, FAKE_AGENT)).toEqual(['said one', 'said two']);
+      expect((await snapshot(url)).harness).toBe('claude');
+    } finally {
+      main.close();
+      second.close();
+    }
+  }, 30_000);
 
   it('keeps running, through the idle ticks and a SessionEnd, while it cannot read whether a session is running', async () => {
     home = await layout();
