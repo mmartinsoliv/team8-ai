@@ -310,3 +310,39 @@ describe('attaching usage to the run model', () => {
     expect(partial).toHaveLength(5);
   });
 });
+
+describe('where a workflow agent works', () => {
+  const turn = (uuid: string, file: string | undefined, cwd?: string): TranscriptRecord => ({
+    type: 'assistant',
+    uuid,
+    ...(cwd ? { cwd } : {}),
+    timestamp: '2026-08-27T12:00:00Z',
+    message: {
+      id: `m-${uuid}`,
+      model: 'claude-sonnet-5',
+      usage: { input_tokens: 1, output_tokens: 1 },
+      content: file ? [{ type: 'tool_use', name: 'Edit', input: { file_path: file } }] : [{ type: 'text', text: 'ok' }],
+    },
+  });
+  const AGENT = 'a1111111111111111';
+
+  it('publishes the folders an agent edited beside its usage', () => {
+    const fold = emptyWorkflowUsageFold();
+    foldWorkflowAgentRecords(fold, AGENT, [turn('u1', '/a/src/x.ts', '/a')]);
+    expect(workflowUsageOf('wf_1', fold).agents[0].where).toEqual({ cwd: '/a', edited: ['/a/src'] });
+  });
+
+  it('leaves it out for an agent that has not said where it works', () => {
+    const fold = emptyWorkflowUsageFold();
+    foldWorkflowAgentRecords(fold, AGENT, [turn('u1', undefined)]);
+    expect(workflowUsageOf('wf_1', fold).agents[0]).not.toHaveProperty('where');
+  });
+
+  it('copies the facts, so a later drain cannot change a payload already published', () => {
+    const fold = emptyWorkflowUsageFold();
+    foldWorkflowAgentRecords(fold, AGENT, [turn('u1', '/a/x.ts', '/a')]);
+    const published = workflowUsageOf('wf_1', fold);
+    foldWorkflowAgentRecords(fold, AGENT, [turn('u2', '/b/y.ts', '/b')]);
+    expect(published.agents[0].where).toEqual({ cwd: '/a', edited: ['/a'] });
+  });
+});
