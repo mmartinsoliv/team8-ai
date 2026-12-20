@@ -4,8 +4,9 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  discoverTeam, forkChainOf, listLive, listPast, readSessions, sessionProjectDir, walkTeams, workflowScriptOf,
+  forkChainOf, listLive, listPast, readSessions, sessionProjectDir, walkTeams, workflowScriptOf,
 } from './discovery';
+import { createClaudeHarness } from './index';
 import { HEAD_WINDOW, TAIL_WINDOW, transcriptMeta } from './transcript-meta';
 
 
@@ -109,9 +110,15 @@ describe('readSessions', () => {
   });
 });
 
-describe('discoverTeam', () => {
+describe('the team a console starts on', () => {
   const teams = () => path.join(dir, 'teams');
   const sessions = () => path.join(dir, 'sessions');
+
+  /** Null when no team on disk answers: the console then waits, or opens the session itself. */
+  const startsOn = async (asked: { team?: string; session?: string } = {}) => {
+    const found = await createClaudeHarness({ home: dir }).initial(asked);
+    return found?.team !== undefined && found.known ? { teamName: found.team, leadSessionId: found.session } : null;
+  };
 
   function membersOf(count: number) {
     return Array.from({ length: count }, (_, i) => ({
@@ -145,10 +152,10 @@ describe('discoverTeam', () => {
 
   it('returns null when no team directory exists', async () => {
     await fs.mkdir(teams(), { recursive: true });
-    expect(await discoverTeam(teams(), sessions())).toBeNull();
+    expect(await startsOn()).toBeNull();
   });
 
-  it('picks the newest team by createdAt and derives the project slug', async () => {
+  it('picks the newest team by createdAt', async () => {
     await fs.mkdir(path.join(teams(), 'session-98b0b4a7'), { recursive: true });
     await fs.mkdir(path.join(teams(), 'session-older11'), { recursive: true });
     await fs.copyFile(
@@ -166,10 +173,9 @@ describe('discoverTeam', () => {
       }),
     );
 
-    const found = (await discoverTeam(teams(), sessions()))!;
+    const found = (await startsOn())!;
     expect(found.teamName).toBe('session-98b0b4a7');
     expect(found.leadSessionId).toBe('98b0b4a7-3206-455b-aaf6-a5a81ad1e283');
-    expect(found.projectSlug).toBe('-Users-me-code-team8-ai');
   });
 
   it('prefers a >=2-member team over a newer lead-only one — a lead-only team is not a team', async () => {
@@ -184,7 +190,7 @@ describe('discoverTeam', () => {
       memberCount: 2,
     });
 
-    const found = (await discoverTeam(teams(), sessions()))!;
+    const found = (await startsOn())!;
     expect(found.teamName).toBe('session-older-real');
   });
 
@@ -202,7 +208,7 @@ describe('discoverTeam', () => {
     await writeSession('live-session', process.pid);
     // 'no-session-file' has no matching file under sessions/, so it cannot be live.
 
-    const found = (await discoverTeam(teams(), sessions()))!;
+    const found = (await startsOn())!;
     expect(found.teamName).toBe('session-older-live');
   });
 
@@ -220,7 +226,7 @@ describe('discoverTeam', () => {
     await writeSession('dead-session', 999999); // not a running pid
     await writeSession('live-session', process.pid);
 
-    const found = (await discoverTeam(teams(), sessions()))!;
+    const found = (await startsOn())!;
     expect(found.teamName).toBe('session-older-live');
   });
 
@@ -236,7 +242,7 @@ describe('discoverTeam', () => {
       memberCount: 1,
     });
 
-    const found = (await discoverTeam(teams(), sessions(), 'session-older-lead-only'))!;
+    const found = (await startsOn({ team: 'session-older-lead-only' }))!;
     expect(found.teamName).toBe('session-older-lead-only');
   });
 
@@ -250,7 +256,7 @@ describe('discoverTeam', () => {
       memberCount: 2,
     });
 
-    expect(await discoverTeam(teams(), sessions(), 'session-not-yet-created')).toBeNull();
+    expect(await startsOn({ team: 'session-not-yet-created' })).toBeNull();
   });
 
   it('finds a team directory reached through a symlink', async () => {
@@ -263,7 +269,7 @@ describe('discoverTeam', () => {
     await fs.mkdir(teams(), { recursive: true });
     await fs.symlink(real, path.join(teams(), 'session-98b0b4a7'), 'dir');
 
-    const found = (await discoverTeam(teams(), sessions()))!;
+    const found = (await startsOn())!;
     expect(found.teamName).toBe('session-98b0b4a7');
   });
 
@@ -279,7 +285,7 @@ describe('discoverTeam', () => {
       memberCount: 1,
     });
 
-    const found = (await discoverTeam(teams(), sessions()))!;
+    const found = (await startsOn())!;
     expect(found.teamName).toBe('session-newer-lead-only');
   });
 
@@ -294,7 +300,7 @@ describe('discoverTeam', () => {
     await writeTeam('session-long-dead', { createdAt: 2000, leadSessionId: 'dead-session', memberCount: 7 });
     await age('session-long-dead');
 
-    expect(await discoverTeam(teams(), sessions())).toBeNull();
+    expect(await startsOn()).toBeNull();
   });
 
   it("reads liveness from Claude Code's pid-named session files", async () => {
@@ -308,7 +314,7 @@ describe('discoverTeam', () => {
       JSON.stringify({ sessionId: 'running-session', pid: process.pid }),
     );
 
-    expect((await discoverTeam(teams(), sessions()))?.teamName).toBe('session-running');
+    expect((await startsOn())?.teamName).toBe('session-running');
   });
 
   it('--session opens the team that session leads, never a newer one elsewhere', async () => {
@@ -316,7 +322,7 @@ describe('discoverTeam', () => {
     await writeTeam('session-other', { createdAt: 2000, leadSessionId: 'other-session', memberCount: 5 });
     await writeSession('other-session', process.pid);
 
-    const found = await discoverTeam(teams(), sessions(), undefined, { session: 'my-session' });
+    const found = await startsOn({ session: 'my-session' });
     expect(found?.teamName).toBe('session-mine');
   });
 
@@ -342,7 +348,7 @@ describe('discoverTeam', () => {
       JSON.stringify({ sessionId: 'workflow-session', pid: process.pid, cwd: '/repo' }),
     );
 
-    expect(await discoverTeam(teams(), sessions(), undefined, { session: 'workflow-session' })).toBeNull();
+    expect(await startsOn({ session: 'workflow-session' })).toBeNull();
   });
 
   it("--session on a /branch'd lead opens the team its ancestor leads", async () => {
@@ -354,10 +360,7 @@ describe('discoverTeam', () => {
       `${JSON.stringify({ forkedFrom: { sessionId: 'parent-session' } })}\n`,
     );
 
-    const found = await discoverTeam(teams(), sessions(), undefined, {
-      session: 'child-session',
-      projectsRoot: path.join(dir, 'projects'),
-    });
+    const found = await startsOn({ session: 'child-session' });
     expect(found?.teamName).toBe('session-parent');
   });
 
@@ -365,7 +368,7 @@ describe('discoverTeam', () => {
     await writeTeam('session-other', { createdAt: 2000, leadSessionId: 'other-session', memberCount: 5 });
     await writeSession('other-session', process.pid);
 
-    expect(await discoverTeam(teams(), sessions(), undefined, { session: 'workflow-session' })).toBeNull();
+    expect(await startsOn({ session: 'workflow-session' })).toBeNull();
   });
 });
 

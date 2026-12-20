@@ -2,7 +2,7 @@ import path from 'node:path';
 import type { HarnessInfo } from '../../../shared/harness';
 import type { Harness } from '../contract';
 import {
-  listLive, listPast, readSessions, sessionProjectDir, workflowScriptOf, type SessionFacts, type TeamWalk,
+  listLive, listPast, readSessions, sessionProjectDir, workflowScriptOf, type SessionFacts,
 } from './discovery';
 import { startFileIngest, type FileIngest } from './files';
 import { createLook, type ClaudeRoots } from './look';
@@ -11,15 +11,6 @@ export interface ClaudeOptions {
   home: string;
   /** Where the console was started: the fallback for finding the lead session's files. */
   cwd?: string;
-}
-
-export interface ClaudeHarness extends Harness {
-  /**
-   * The walk over `teams/` behind the last live listing, which the follower
-   * needs to choose a team; undefined when that listing failed. Outside the
-   * contract, and gone once opening a session moves behind it (#4).
-   */
-  lastWalk(): TeamWalk | undefined;
 }
 
 export const CLAUDE_INFO: HarnessInfo = {
@@ -40,28 +31,19 @@ function countRunning(facts: SessionFacts): number {
   return facts.live.size + facts.unreadable.size;
 }
 
-export function createClaudeHarness({ home, cwd }: ClaudeOptions): ClaudeHarness {
+export function createClaudeHarness({ home, cwd }: ClaudeOptions): Harness {
   const roots: ClaudeRoots = {
     teams: path.join(home, 'teams'),
     sessions: path.join(home, 'sessions'),
     projects: path.join(home, 'projects'),
     tasks: path.join(home, 'tasks'),
   };
-  let walk: TeamWalk | undefined;
   return {
     info: CLAUDE_INFO,
-    lastWalk: () => walk,
     look: () => createLook(roots),
     async listLive(current) {
-      try {
-        const listing = await listLive(roots.teams, roots.sessions, roots.projects, current);
-        const running = countRunning(listing.walk.sessions);
-        walk = listing.walk;
-        return { rows: listing.rows, running, look: createLook(roots, listing.walk) };
-      } catch (err) {
-        walk = undefined;
-        throw err;
-      }
+      const listing = await listLive(roots.teams, roots.sessions, roots.projects, current);
+      return { rows: listing.rows, running: countRunning(listing.walk.sessions), look: createLook(roots, listing.walk) };
     },
     async initial({ team, session }) {
       const look = createLook(roots);

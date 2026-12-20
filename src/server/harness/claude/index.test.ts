@@ -55,18 +55,6 @@ const putTeam = async (dir: string, name: string, leadSessionId: string | undefi
 
 harnessContract('claude', world);
 
-it('keeps the walk its last listing made, for the follower', async () => {
-  const w = await world();
-  try {
-    expect(w.harness.lastWalk()).toBeUndefined();
-    await w.live();
-    await w.harness.listLive('');
-    expect([...w.harness.lastWalk()!.sessions.live]).toEqual([LIVE]);
-  } finally {
-    await w.close();
-  }
-});
-
 it('fails rather than answer zero when the sessions folder cannot be read', async () => {
   const w = await world();
   try {
@@ -75,7 +63,6 @@ it('fails rather than answer zero when the sessions folder cannot be read', asyn
     await fs.rm(path.join(w.dir, 'sessions'), { recursive: true });
     await fs.writeFile(path.join(w.dir, 'sessions'), 'not a folder');
     await expect(w.harness.listLive('')).rejects.toThrow('ENOTDIR');
-    expect(w.harness.lastWalk()).toBeUndefined();
     await expect(w.harness.running()).rejects.toThrow('ENOTDIR');
     await expect(w.harness.listPast()).rejects.toThrow('ENOTDIR');
   } finally {
