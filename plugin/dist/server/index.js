@@ -61,54 +61,54 @@ var require_polyfills = __commonJS({
     }
     var chdir;
     module.exports = patch;
-    function patch(fs15) {
+    function patch(fs16) {
       if (constants.hasOwnProperty("O_SYMLINK") && process.version.match(/^v0\.6\.[0-2]|^v0\.5\./)) {
-        patchLchmod(fs15);
+        patchLchmod(fs16);
       }
-      if (!fs15.lutimes) {
-        patchLutimes(fs15);
+      if (!fs16.lutimes) {
+        patchLutimes(fs16);
       }
-      fs15.chown = chownFix(fs15.chown);
-      fs15.fchown = chownFix(fs15.fchown);
-      fs15.lchown = chownFix(fs15.lchown);
-      fs15.chmod = chmodFix(fs15.chmod);
-      fs15.fchmod = chmodFix(fs15.fchmod);
-      fs15.lchmod = chmodFix(fs15.lchmod);
-      fs15.chownSync = chownFixSync(fs15.chownSync);
-      fs15.fchownSync = chownFixSync(fs15.fchownSync);
-      fs15.lchownSync = chownFixSync(fs15.lchownSync);
-      fs15.chmodSync = chmodFixSync(fs15.chmodSync);
-      fs15.fchmodSync = chmodFixSync(fs15.fchmodSync);
-      fs15.lchmodSync = chmodFixSync(fs15.lchmodSync);
-      fs15.stat = statFix(fs15.stat);
-      fs15.fstat = statFix(fs15.fstat);
-      fs15.lstat = statFix(fs15.lstat);
-      fs15.statSync = statFixSync(fs15.statSync);
-      fs15.fstatSync = statFixSync(fs15.fstatSync);
-      fs15.lstatSync = statFixSync(fs15.lstatSync);
-      if (fs15.chmod && !fs15.lchmod) {
-        fs15.lchmod = function(path19, mode, cb) {
+      fs16.chown = chownFix(fs16.chown);
+      fs16.fchown = chownFix(fs16.fchown);
+      fs16.lchown = chownFix(fs16.lchown);
+      fs16.chmod = chmodFix(fs16.chmod);
+      fs16.fchmod = chmodFix(fs16.fchmod);
+      fs16.lchmod = chmodFix(fs16.lchmod);
+      fs16.chownSync = chownFixSync(fs16.chownSync);
+      fs16.fchownSync = chownFixSync(fs16.fchownSync);
+      fs16.lchownSync = chownFixSync(fs16.lchownSync);
+      fs16.chmodSync = chmodFixSync(fs16.chmodSync);
+      fs16.fchmodSync = chmodFixSync(fs16.fchmodSync);
+      fs16.lchmodSync = chmodFixSync(fs16.lchmodSync);
+      fs16.stat = statFix(fs16.stat);
+      fs16.fstat = statFix(fs16.fstat);
+      fs16.lstat = statFix(fs16.lstat);
+      fs16.statSync = statFixSync(fs16.statSync);
+      fs16.fstatSync = statFixSync(fs16.fstatSync);
+      fs16.lstatSync = statFixSync(fs16.lstatSync);
+      if (fs16.chmod && !fs16.lchmod) {
+        fs16.lchmod = function(path20, mode, cb) {
           if (cb) process.nextTick(cb);
         };
-        fs15.lchmodSync = function() {
+        fs16.lchmodSync = function() {
         };
       }
-      if (fs15.chown && !fs15.lchown) {
-        fs15.lchown = function(path19, uid, gid, cb) {
+      if (fs16.chown && !fs16.lchown) {
+        fs16.lchown = function(path20, uid, gid, cb) {
           if (cb) process.nextTick(cb);
         };
-        fs15.lchownSync = function() {
+        fs16.lchownSync = function() {
         };
       }
       if (platform === "win32") {
-        fs15.rename = typeof fs15.rename !== "function" ? fs15.rename : (function(fs$rename) {
+        fs16.rename = typeof fs16.rename !== "function" ? fs16.rename : (function(fs$rename) {
           function rename(from, to, cb) {
             var start = Date.now();
             var backoff = 0;
             fs$rename(from, to, function CB(er) {
               if (er && (er.code === "EACCES" || er.code === "EPERM" || er.code === "EBUSY") && Date.now() - start < 6e4) {
                 setTimeout(function() {
-                  fs15.stat(to, function(stater, st) {
+                  fs16.stat(to, function(stater, st) {
                     if (stater && stater.code === "ENOENT")
                       fs$rename(from, to, CB);
                     else
@@ -124,32 +124,32 @@ var require_polyfills = __commonJS({
           }
           if (Object.setPrototypeOf) Object.setPrototypeOf(rename, fs$rename);
           return rename;
-        })(fs15.rename);
+        })(fs16.rename);
       }
-      fs15.read = typeof fs15.read !== "function" ? fs15.read : (function(fs$read) {
-        function read(fd, buffer, offset, length, position, callback_) {
+      fs16.read = typeof fs16.read !== "function" ? fs16.read : (function(fs$read) {
+        function read2(fd, buffer, offset, length, position, callback_) {
           var callback;
           if (callback_ && typeof callback_ === "function") {
             var eagCounter = 0;
             callback = function(er, _, __) {
               if (er && er.code === "EAGAIN" && eagCounter < 10) {
                 eagCounter++;
-                return fs$read.call(fs15, fd, buffer, offset, length, position, callback);
+                return fs$read.call(fs16, fd, buffer, offset, length, position, callback);
               }
               callback_.apply(this, arguments);
             };
           }
-          return fs$read.call(fs15, fd, buffer, offset, length, position, callback);
+          return fs$read.call(fs16, fd, buffer, offset, length, position, callback);
         }
-        if (Object.setPrototypeOf) Object.setPrototypeOf(read, fs$read);
-        return read;
-      })(fs15.read);
-      fs15.readSync = typeof fs15.readSync !== "function" ? fs15.readSync : /* @__PURE__ */ (function(fs$readSync) {
+        if (Object.setPrototypeOf) Object.setPrototypeOf(read2, fs$read);
+        return read2;
+      })(fs16.read);
+      fs16.readSync = typeof fs16.readSync !== "function" ? fs16.readSync : /* @__PURE__ */ (function(fs$readSync) {
         return function(fd, buffer, offset, length, position) {
           var eagCounter = 0;
           while (true) {
             try {
-              return fs$readSync.call(fs15, fd, buffer, offset, length, position);
+              return fs$readSync.call(fs16, fd, buffer, offset, length, position);
             } catch (er) {
               if (er.code === "EAGAIN" && eagCounter < 10) {
                 eagCounter++;
@@ -159,11 +159,11 @@ var require_polyfills = __commonJS({
             }
           }
         };
-      })(fs15.readSync);
-      function patchLchmod(fs16) {
-        fs16.lchmod = function(path19, mode, callback) {
-          fs16.open(
-            path19,
+      })(fs16.readSync);
+      function patchLchmod(fs17) {
+        fs17.lchmod = function(path20, mode, callback) {
+          fs17.open(
+            path20,
             constants.O_WRONLY | constants.O_SYMLINK,
             mode,
             function(err, fd) {
@@ -171,80 +171,80 @@ var require_polyfills = __commonJS({
                 if (callback) callback(err);
                 return;
               }
-              fs16.fchmod(fd, mode, function(err2) {
-                fs16.close(fd, function(err22) {
+              fs17.fchmod(fd, mode, function(err2) {
+                fs17.close(fd, function(err22) {
                   if (callback) callback(err2 || err22);
                 });
               });
             }
           );
         };
-        fs16.lchmodSync = function(path19, mode) {
-          var fd = fs16.openSync(path19, constants.O_WRONLY | constants.O_SYMLINK, mode);
+        fs17.lchmodSync = function(path20, mode) {
+          var fd = fs17.openSync(path20, constants.O_WRONLY | constants.O_SYMLINK, mode);
           var threw = true;
           var ret;
           try {
-            ret = fs16.fchmodSync(fd, mode);
+            ret = fs17.fchmodSync(fd, mode);
             threw = false;
           } finally {
             if (threw) {
               try {
-                fs16.closeSync(fd);
+                fs17.closeSync(fd);
               } catch (er) {
               }
             } else {
-              fs16.closeSync(fd);
+              fs17.closeSync(fd);
             }
           }
           return ret;
         };
       }
-      function patchLutimes(fs16) {
-        if (constants.hasOwnProperty("O_SYMLINK") && fs16.futimes) {
-          fs16.lutimes = function(path19, at, mt, cb) {
-            fs16.open(path19, constants.O_SYMLINK, function(er, fd) {
+      function patchLutimes(fs17) {
+        if (constants.hasOwnProperty("O_SYMLINK") && fs17.futimes) {
+          fs17.lutimes = function(path20, at, mt, cb) {
+            fs17.open(path20, constants.O_SYMLINK, function(er, fd) {
               if (er) {
                 if (cb) cb(er);
                 return;
               }
-              fs16.futimes(fd, at, mt, function(er2) {
-                fs16.close(fd, function(er22) {
+              fs17.futimes(fd, at, mt, function(er2) {
+                fs17.close(fd, function(er22) {
                   if (cb) cb(er2 || er22);
                 });
               });
             });
           };
-          fs16.lutimesSync = function(path19, at, mt) {
-            var fd = fs16.openSync(path19, constants.O_SYMLINK);
+          fs17.lutimesSync = function(path20, at, mt) {
+            var fd = fs17.openSync(path20, constants.O_SYMLINK);
             var ret;
             var threw = true;
             try {
-              ret = fs16.futimesSync(fd, at, mt);
+              ret = fs17.futimesSync(fd, at, mt);
               threw = false;
             } finally {
               if (threw) {
                 try {
-                  fs16.closeSync(fd);
+                  fs17.closeSync(fd);
                 } catch (er) {
                 }
               } else {
-                fs16.closeSync(fd);
+                fs17.closeSync(fd);
               }
             }
             return ret;
           };
-        } else if (fs16.futimes) {
-          fs16.lutimes = function(_a, _b, _c, cb) {
+        } else if (fs17.futimes) {
+          fs17.lutimes = function(_a, _b, _c, cb) {
             if (cb) process.nextTick(cb);
           };
-          fs16.lutimesSync = function() {
+          fs17.lutimesSync = function() {
           };
         }
       }
       function chmodFix(orig) {
         if (!orig) return orig;
         return function(target, mode, cb) {
-          return orig.call(fs15, target, mode, function(er) {
+          return orig.call(fs16, target, mode, function(er) {
             if (chownErOk(er)) er = null;
             if (cb) cb.apply(this, arguments);
           });
@@ -254,7 +254,7 @@ var require_polyfills = __commonJS({
         if (!orig) return orig;
         return function(target, mode) {
           try {
-            return orig.call(fs15, target, mode);
+            return orig.call(fs16, target, mode);
           } catch (er) {
             if (!chownErOk(er)) throw er;
           }
@@ -263,7 +263,7 @@ var require_polyfills = __commonJS({
       function chownFix(orig) {
         if (!orig) return orig;
         return function(target, uid, gid, cb) {
-          return orig.call(fs15, target, uid, gid, function(er) {
+          return orig.call(fs16, target, uid, gid, function(er) {
             if (chownErOk(er)) er = null;
             if (cb) cb.apply(this, arguments);
           });
@@ -273,7 +273,7 @@ var require_polyfills = __commonJS({
         if (!orig) return orig;
         return function(target, uid, gid) {
           try {
-            return orig.call(fs15, target, uid, gid);
+            return orig.call(fs16, target, uid, gid);
           } catch (er) {
             if (!chownErOk(er)) throw er;
           }
@@ -293,13 +293,13 @@ var require_polyfills = __commonJS({
             }
             if (cb) cb.apply(this, arguments);
           }
-          return options ? orig.call(fs15, target, options, callback) : orig.call(fs15, target, callback);
+          return options ? orig.call(fs16, target, options, callback) : orig.call(fs16, target, callback);
         };
       }
       function statFixSync(orig) {
         if (!orig) return orig;
         return function(target, options) {
-          var stats = options ? orig.call(fs15, target, options) : orig.call(fs15, target);
+          var stats = options ? orig.call(fs16, target, options) : orig.call(fs16, target);
           if (stats) {
             if (stats.uid < 0) stats.uid += 4294967296;
             if (stats.gid < 0) stats.gid += 4294967296;
@@ -328,16 +328,16 @@ var require_legacy_streams = __commonJS({
   "node_modules/graceful-fs/legacy-streams.js"(exports, module) {
     var Stream = __require("stream").Stream;
     module.exports = legacy;
-    function legacy(fs15) {
+    function legacy(fs16) {
       return {
         ReadStream,
         WriteStream
       };
-      function ReadStream(path19, options) {
-        if (!(this instanceof ReadStream)) return new ReadStream(path19, options);
+      function ReadStream(path20, options) {
+        if (!(this instanceof ReadStream)) return new ReadStream(path20, options);
         Stream.call(this);
         var self = this;
-        this.path = path19;
+        this.path = path20;
         this.fd = null;
         this.readable = true;
         this.paused = false;
@@ -371,7 +371,7 @@ var require_legacy_streams = __commonJS({
           });
           return;
         }
-        fs15.open(this.path, this.flags, this.mode, function(err, fd) {
+        fs16.open(this.path, this.flags, this.mode, function(err, fd) {
           if (err) {
             self.emit("error", err);
             self.readable = false;
@@ -382,10 +382,10 @@ var require_legacy_streams = __commonJS({
           self._read();
         });
       }
-      function WriteStream(path19, options) {
-        if (!(this instanceof WriteStream)) return new WriteStream(path19, options);
+      function WriteStream(path20, options) {
+        if (!(this instanceof WriteStream)) return new WriteStream(path20, options);
         Stream.call(this);
-        this.path = path19;
+        this.path = path20;
         this.fd = null;
         this.writable = true;
         this.flags = "w";
@@ -410,7 +410,7 @@ var require_legacy_streams = __commonJS({
         this.busy = false;
         this._queue = [];
         if (this.fd === null) {
-          this._open = fs15.open;
+          this._open = fs16.open;
           this._queue.push([this._open, this.path, this.flags, this.mode, void 0]);
           this.flush();
         }
@@ -445,7 +445,7 @@ var require_clone = __commonJS({
 // node_modules/graceful-fs/graceful-fs.js
 var require_graceful_fs = __commonJS({
   "node_modules/graceful-fs/graceful-fs.js"(exports, module) {
-    var fs15 = __require("fs");
+    var fs16 = __require("fs");
     var polyfills = require_polyfills();
     var legacy = require_legacy_streams();
     var clone = require_clone();
@@ -477,12 +477,12 @@ var require_graceful_fs = __commonJS({
         m = "GFS4: " + m.split(/\n/).join("\nGFS4: ");
         console.error(m);
       };
-    if (!fs15[gracefulQueue]) {
+    if (!fs16[gracefulQueue]) {
       queue = global[gracefulQueue] || [];
-      publishQueue(fs15, queue);
-      fs15.close = (function(fs$close) {
+      publishQueue(fs16, queue);
+      fs16.close = (function(fs$close) {
         function close(fd, cb) {
-          return fs$close.call(fs15, fd, function(err) {
+          return fs$close.call(fs16, fd, function(err) {
             if (!err) {
               resetQueue();
             }
@@ -494,48 +494,48 @@ var require_graceful_fs = __commonJS({
           value: fs$close
         });
         return close;
-      })(fs15.close);
-      fs15.closeSync = (function(fs$closeSync) {
+      })(fs16.close);
+      fs16.closeSync = (function(fs$closeSync) {
         function closeSync(fd) {
-          fs$closeSync.apply(fs15, arguments);
+          fs$closeSync.apply(fs16, arguments);
           resetQueue();
         }
         Object.defineProperty(closeSync, previousSymbol, {
           value: fs$closeSync
         });
         return closeSync;
-      })(fs15.closeSync);
+      })(fs16.closeSync);
       if (/\bgfs4\b/i.test(process.env.NODE_DEBUG || "")) {
         process.on("exit", function() {
-          debug2(fs15[gracefulQueue]);
-          __require("assert").equal(fs15[gracefulQueue].length, 0);
+          debug2(fs16[gracefulQueue]);
+          __require("assert").equal(fs16[gracefulQueue].length, 0);
         });
       }
     }
     var queue;
     if (!global[gracefulQueue]) {
-      publishQueue(global, fs15[gracefulQueue]);
+      publishQueue(global, fs16[gracefulQueue]);
     }
-    module.exports = patch(clone(fs15));
-    if (process.env.TEST_GRACEFUL_FS_GLOBAL_PATCH && !fs15.__patched) {
-      module.exports = patch(fs15);
-      fs15.__patched = true;
+    module.exports = patch(clone(fs16));
+    if (process.env.TEST_GRACEFUL_FS_GLOBAL_PATCH && !fs16.__patched) {
+      module.exports = patch(fs16);
+      fs16.__patched = true;
     }
-    function patch(fs16) {
-      polyfills(fs16);
-      fs16.gracefulify = patch;
-      fs16.createReadStream = createReadStream;
-      fs16.createWriteStream = createWriteStream;
-      var fs$readFile = fs16.readFile;
-      fs16.readFile = readFile;
-      function readFile(path19, options, cb) {
+    function patch(fs17) {
+      polyfills(fs17);
+      fs17.gracefulify = patch;
+      fs17.createReadStream = createReadStream;
+      fs17.createWriteStream = createWriteStream;
+      var fs$readFile = fs17.readFile;
+      fs17.readFile = readFile;
+      function readFile(path20, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$readFile(path19, options, cb);
-        function go$readFile(path20, options2, cb2, startTime) {
-          return fs$readFile(path20, options2, function(err) {
+        return go$readFile(path20, options, cb);
+        function go$readFile(path21, options2, cb2, startTime) {
+          return fs$readFile(path21, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$readFile, [path20, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$readFile, [path21, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -543,16 +543,16 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$writeFile = fs16.writeFile;
-      fs16.writeFile = writeFile;
-      function writeFile(path19, data, options, cb) {
+      var fs$writeFile = fs17.writeFile;
+      fs17.writeFile = writeFile;
+      function writeFile(path20, data, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$writeFile(path19, data, options, cb);
-        function go$writeFile(path20, data2, options2, cb2, startTime) {
-          return fs$writeFile(path20, data2, options2, function(err) {
+        return go$writeFile(path20, data, options, cb);
+        function go$writeFile(path21, data2, options2, cb2, startTime) {
+          return fs$writeFile(path21, data2, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$writeFile, [path20, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$writeFile, [path21, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -560,17 +560,17 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$appendFile = fs16.appendFile;
+      var fs$appendFile = fs17.appendFile;
       if (fs$appendFile)
-        fs16.appendFile = appendFile;
-      function appendFile(path19, data, options, cb) {
+        fs17.appendFile = appendFile;
+      function appendFile(path20, data, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$appendFile(path19, data, options, cb);
-        function go$appendFile(path20, data2, options2, cb2, startTime) {
-          return fs$appendFile(path20, data2, options2, function(err) {
+        return go$appendFile(path20, data, options, cb);
+        function go$appendFile(path21, data2, options2, cb2, startTime) {
+          return fs$appendFile(path21, data2, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$appendFile, [path20, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$appendFile, [path21, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -578,9 +578,9 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$copyFile = fs16.copyFile;
+      var fs$copyFile = fs17.copyFile;
       if (fs$copyFile)
-        fs16.copyFile = copyFile;
+        fs17.copyFile = copyFile;
       function copyFile(src, dest, flags, cb) {
         if (typeof flags === "function") {
           cb = flags;
@@ -598,34 +598,34 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$readdir = fs16.readdir;
-      fs16.readdir = readdir;
+      var fs$readdir = fs17.readdir;
+      fs17.readdir = readdir;
       var noReaddirOptionVersions = /^v[0-5]\./;
-      function readdir(path19, options, cb) {
+      function readdir(path20, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path20, options2, cb2, startTime) {
-          return fs$readdir(path20, fs$readdirCallback(
-            path20,
+        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path21, options2, cb2, startTime) {
+          return fs$readdir(path21, fs$readdirCallback(
+            path21,
             options2,
             cb2,
             startTime
           ));
-        } : function go$readdir2(path20, options2, cb2, startTime) {
-          return fs$readdir(path20, options2, fs$readdirCallback(
-            path20,
+        } : function go$readdir2(path21, options2, cb2, startTime) {
+          return fs$readdir(path21, options2, fs$readdirCallback(
+            path21,
             options2,
             cb2,
             startTime
           ));
         };
-        return go$readdir(path19, options, cb);
-        function fs$readdirCallback(path20, options2, cb2, startTime) {
+        return go$readdir(path20, options, cb);
+        function fs$readdirCallback(path21, options2, cb2, startTime) {
           return function(err, files) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
               enqueue([
                 go$readdir,
-                [path20, options2, cb2],
+                [path21, options2, cb2],
                 err,
                 startTime || Date.now(),
                 Date.now()
@@ -640,21 +640,21 @@ var require_graceful_fs = __commonJS({
         }
       }
       if (process.version.substr(0, 4) === "v0.8") {
-        var legStreams = legacy(fs16);
+        var legStreams = legacy(fs17);
         ReadStream = legStreams.ReadStream;
         WriteStream = legStreams.WriteStream;
       }
-      var fs$ReadStream = fs16.ReadStream;
+      var fs$ReadStream = fs17.ReadStream;
       if (fs$ReadStream) {
         ReadStream.prototype = Object.create(fs$ReadStream.prototype);
         ReadStream.prototype.open = ReadStream$open;
       }
-      var fs$WriteStream = fs16.WriteStream;
+      var fs$WriteStream = fs17.WriteStream;
       if (fs$WriteStream) {
         WriteStream.prototype = Object.create(fs$WriteStream.prototype);
         WriteStream.prototype.open = WriteStream$open;
       }
-      Object.defineProperty(fs16, "ReadStream", {
+      Object.defineProperty(fs17, "ReadStream", {
         get: function() {
           return ReadStream;
         },
@@ -664,7 +664,7 @@ var require_graceful_fs = __commonJS({
         enumerable: true,
         configurable: true
       });
-      Object.defineProperty(fs16, "WriteStream", {
+      Object.defineProperty(fs17, "WriteStream", {
         get: function() {
           return WriteStream;
         },
@@ -675,7 +675,7 @@ var require_graceful_fs = __commonJS({
         configurable: true
       });
       var FileReadStream = ReadStream;
-      Object.defineProperty(fs16, "FileReadStream", {
+      Object.defineProperty(fs17, "FileReadStream", {
         get: function() {
           return FileReadStream;
         },
@@ -686,7 +686,7 @@ var require_graceful_fs = __commonJS({
         configurable: true
       });
       var FileWriteStream = WriteStream;
-      Object.defineProperty(fs16, "FileWriteStream", {
+      Object.defineProperty(fs17, "FileWriteStream", {
         get: function() {
           return FileWriteStream;
         },
@@ -696,7 +696,7 @@ var require_graceful_fs = __commonJS({
         enumerable: true,
         configurable: true
       });
-      function ReadStream(path19, options) {
+      function ReadStream(path20, options) {
         if (this instanceof ReadStream)
           return fs$ReadStream.apply(this, arguments), this;
         else
@@ -716,7 +716,7 @@ var require_graceful_fs = __commonJS({
           }
         });
       }
-      function WriteStream(path19, options) {
+      function WriteStream(path20, options) {
         if (this instanceof WriteStream)
           return fs$WriteStream.apply(this, arguments), this;
         else
@@ -734,22 +734,22 @@ var require_graceful_fs = __commonJS({
           }
         });
       }
-      function createReadStream(path19, options) {
-        return new fs16.ReadStream(path19, options);
+      function createReadStream(path20, options) {
+        return new fs17.ReadStream(path20, options);
       }
-      function createWriteStream(path19, options) {
-        return new fs16.WriteStream(path19, options);
+      function createWriteStream(path20, options) {
+        return new fs17.WriteStream(path20, options);
       }
-      var fs$open = fs16.open;
-      fs16.open = open;
-      function open(path19, flags, mode, cb) {
+      var fs$open = fs17.open;
+      fs17.open = open;
+      function open(path20, flags, mode, cb) {
         if (typeof mode === "function")
           cb = mode, mode = null;
-        return go$open(path19, flags, mode, cb);
-        function go$open(path20, flags2, mode2, cb2, startTime) {
-          return fs$open(path20, flags2, mode2, function(err, fd) {
+        return go$open(path20, flags, mode, cb);
+        function go$open(path21, flags2, mode2, cb2, startTime) {
+          return fs$open(path21, flags2, mode2, function(err, fd) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$open, [path20, flags2, mode2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$open, [path21, flags2, mode2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -757,20 +757,20 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      return fs16;
+      return fs17;
     }
     function enqueue(elem) {
       debug2("ENQUEUE", elem[0].name, elem[1]);
-      fs15[gracefulQueue].push(elem);
+      fs16[gracefulQueue].push(elem);
       retry();
     }
     var retryTimer;
     function resetQueue() {
       var now = Date.now();
-      for (var i = 0; i < fs15[gracefulQueue].length; ++i) {
-        if (fs15[gracefulQueue][i].length > 2) {
-          fs15[gracefulQueue][i][3] = now;
-          fs15[gracefulQueue][i][4] = now;
+      for (var i = 0; i < fs16[gracefulQueue].length; ++i) {
+        if (fs16[gracefulQueue][i].length > 2) {
+          fs16[gracefulQueue][i][3] = now;
+          fs16[gracefulQueue][i][4] = now;
         }
       }
       retry();
@@ -778,9 +778,9 @@ var require_graceful_fs = __commonJS({
     function retry() {
       clearTimeout(retryTimer);
       retryTimer = void 0;
-      if (fs15[gracefulQueue].length === 0)
+      if (fs16[gracefulQueue].length === 0)
         return;
-      var elem = fs15[gracefulQueue].shift();
+      var elem = fs16[gracefulQueue].shift();
       var fn = elem[0];
       var args = elem[1];
       var err = elem[2];
@@ -802,7 +802,7 @@ var require_graceful_fs = __commonJS({
           debug2("RETRY", fn.name, args);
           fn.apply(null, args.concat([startTime]));
         } else {
-          fs15[gracefulQueue].push(elem);
+          fs16[gracefulQueue].push(elem);
         }
       }
       if (retryTimer === void 0) {
@@ -1237,10 +1237,10 @@ var require_mtime_precision = __commonJS({
   "node_modules/proper-lockfile/lib/mtime-precision.js"(exports, module) {
     "use strict";
     var cacheSymbol = /* @__PURE__ */ Symbol();
-    function probe(file, fs15, callback) {
-      const cachedPrecision = fs15[cacheSymbol];
+    function probe(file, fs16, callback) {
+      const cachedPrecision = fs16[cacheSymbol];
       if (cachedPrecision) {
-        return fs15.stat(file, (err, stat) => {
+        return fs16.stat(file, (err, stat) => {
           if (err) {
             return callback(err);
           }
@@ -1248,16 +1248,16 @@ var require_mtime_precision = __commonJS({
         });
       }
       const mtime = new Date(Math.ceil(Date.now() / 1e3) * 1e3 + 5);
-      fs15.utimes(file, mtime, mtime, (err) => {
+      fs16.utimes(file, mtime, mtime, (err) => {
         if (err) {
           return callback(err);
         }
-        fs15.stat(file, (err2, stat) => {
+        fs16.stat(file, (err2, stat) => {
           if (err2) {
             return callback(err2);
           }
           const precision = stat.mtime.getTime() % 1e3 === 0 ? "s" : "ms";
-          Object.defineProperty(fs15, cacheSymbol, { value: precision });
+          Object.defineProperty(fs16, cacheSymbol, { value: precision });
           callback(null, stat.mtime, precision);
         });
       });
@@ -1278,8 +1278,8 @@ var require_mtime_precision = __commonJS({
 var require_lockfile = __commonJS({
   "node_modules/proper-lockfile/lib/lockfile.js"(exports, module) {
     "use strict";
-    var path19 = __require("path");
-    var fs15 = require_graceful_fs();
+    var path20 = __require("path");
+    var fs16 = require_graceful_fs();
     var retry = require_retry2();
     var onExit = require_signal_exit();
     var mtimePrecision = require_mtime_precision();
@@ -1289,7 +1289,7 @@ var require_lockfile = __commonJS({
     }
     function resolveCanonicalPath(file, options, callback) {
       if (!options.realpath) {
-        return callback(null, path19.resolve(file));
+        return callback(null, path20.resolve(file));
       }
       options.fs.realpath(file, callback);
     }
@@ -1410,7 +1410,7 @@ var require_lockfile = __commonJS({
         update: null,
         realpath: true,
         retries: 0,
-        fs: fs15,
+        fs: fs16,
         onCompromised: (err) => {
           throw err;
         },
@@ -1454,7 +1454,7 @@ var require_lockfile = __commonJS({
     }
     function unlock(file, options, callback) {
       options = {
-        fs: fs15,
+        fs: fs16,
         realpath: true,
         ...options
       };
@@ -1476,7 +1476,7 @@ var require_lockfile = __commonJS({
       options = {
         stale: 1e4,
         realpath: true,
-        fs: fs15,
+        fs: fs16,
         ...options
       };
       options.stale = Math.max(options.stale || 0, 2e3);
@@ -1515,16 +1515,16 @@ var require_lockfile = __commonJS({
 var require_adapter = __commonJS({
   "node_modules/proper-lockfile/lib/adapter.js"(exports, module) {
     "use strict";
-    var fs15 = require_graceful_fs();
-    function createSyncFs(fs16) {
+    var fs16 = require_graceful_fs();
+    function createSyncFs(fs17) {
       const methods = ["mkdir", "realpath", "stat", "rmdir", "utimes"];
-      const newFs = { ...fs16 };
+      const newFs = { ...fs17 };
       methods.forEach((method) => {
         newFs[method] = (...args) => {
           const callback = args.pop();
           let ret;
           try {
-            ret = fs16[`${method}Sync`](...args);
+            ret = fs17[`${method}Sync`](...args);
           } catch (err) {
             return callback(err);
           }
@@ -1562,7 +1562,7 @@ var require_adapter = __commonJS({
     }
     function toSyncOptions(options) {
       options = { ...options };
-      options.fs = createSyncFs(options.fs || fs15);
+      options.fs = createSyncFs(options.fs || fs16);
       if (typeof options.retries === "number" && options.retries > 0 || options.retries && typeof options.retries.retries === "number" && options.retries.retries > 0) {
         throw Object.assign(new Error("Cannot use retries with the sync api"), { code: "ESYNC" });
       }
@@ -1614,7 +1614,7 @@ var require_proper_lockfile = __commonJS({
 
 // src/server/index.ts
 import os2 from "node:os";
-import path18 from "node:path";
+import path19 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/server/store.ts
@@ -1914,6 +1914,87 @@ function addSplits(a, b) {
   return sum;
 }
 
+// src/shared/where.ts
+var EDITED_CAP = 20;
+var emptyFacts = () => ({ edited: [] });
+var EDIT_TOOLS = /* @__PURE__ */ new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+var ABSOLUTE = /^(\/|[A-Za-z]:[\\/])/;
+var folderOf = (file) => {
+  const at = Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\"));
+  return at <= 0 ? file.slice(0, at + 1) || "/" : file.slice(0, at);
+};
+function touchOf(rec) {
+  const cwd = typeof rec.cwd === "string" && rec.cwd !== "" ? rec.cwd : void 0;
+  const edited = [];
+  const content = rec.message?.content;
+  if (rec.type === "assistant" && Array.isArray(content)) {
+    for (const block of content) {
+      if (!block || typeof block !== "object") continue;
+      const b = block;
+      if (b.type !== "tool_use" || !b.name || !EDIT_TOOLS.has(b.name)) continue;
+      const input = b.input && typeof b.input === "object" ? b.input : {};
+      const file = input.file_path ?? input.notebook_path;
+      if (typeof file === "string" && ABSOLUTE.test(file)) edited.push(folderOf(file));
+    }
+  }
+  return { ...cwd ? { cwd } : {}, edited };
+}
+function foldFacts(facts, records) {
+  for (const rec of records) {
+    const touched = touchOf(rec);
+    if (touched.cwd) facts.cwd = touched.cwd;
+    for (const folder of touched.edited) {
+      const at = facts.edited.indexOf(folder);
+      if (at !== -1) facts.edited.splice(at, 1);
+      facts.edited.push(folder);
+      if (facts.edited.length > EDITED_CAP) facts.edited.shift();
+    }
+  }
+}
+function whereOf(facts, sessionFolder, repoOf) {
+  const edited = facts?.edited ?? [];
+  let folder;
+  let source;
+  if (edited.length > 0) {
+    folder = edited[edited.length - 1];
+    source = "edited";
+  } else if (facts?.cwd) {
+    folder = facts.cwd;
+    source = "reported";
+  } else if (sessionFolder) {
+    folder = sessionFolder;
+    source = "inherited";
+  } else return void 0;
+  const repo = repoOf(folder);
+  const seen = new Set(repo ? [repo.key] : []);
+  const also = [];
+  for (const f of [...edited].reverse()) {
+    const other = repoOf(f);
+    if (!other || seen.has(other.key)) continue;
+    seen.add(other.key);
+    also.push(other);
+  }
+  return { folder, ...repo ? { repo } : {}, source, also };
+}
+
+// src/shared/work.ts
+var WORK_CAP = 120;
+var NOT_REPORTED = "not reported yet";
+var tidy = (s) => (s ?? "").replace(/\s+/g, " ").trim();
+var cap = (s) => s.length > WORK_CAP ? `${s.slice(0, WORK_CAP - 1)}\u2026` : s;
+function workOf(parts) {
+  const tool = tidy(parts.tool) || void 0;
+  const beside = tool ? { tool } : {};
+  const task = tidy(parts.task);
+  if (task) return { text: cap(task), source: "task", ...beside };
+  const dispatched = tidy(parts.dispatched);
+  if (dispatched) return { text: cap(dispatched), source: "dispatched", ...beside };
+  const prompt = tidy(parts.prompt);
+  if (prompt) return { text: cap(prompt), source: "prompt", ...beside };
+  if (parts.unreported) return { text: NOT_REPORTED, source: "unreported", ...beside };
+  return void 0;
+}
+
 // src/shared/subagents.ts
 var SUBAGENT_SUMMARY_CAP = 400;
 var SUBAGENT_TOOLS = /* @__PURE__ */ new Set(["Task", "Agent"]);
@@ -1940,7 +2021,8 @@ function emptySubagentFold() {
     contextTokens: 0,
     usage: /* @__PURE__ */ new Map(),
     spawns: [],
-    at: /* @__PURE__ */ new Map()
+    at: /* @__PURE__ */ new Map(),
+    where: emptyFacts()
   };
 }
 function digestOf(fold) {
@@ -1954,10 +2036,12 @@ function digestOf(fold) {
     toolCalls: fold.toolCalls,
     contextTokens: fold.contextTokens,
     summary: fold.summary,
-    spawns: fold.spawns
+    spawns: fold.spawns,
+    // A copy: the fold keeps mutating, and a published digest must not move with it.
+    ...fold.where.cwd !== void 0 || fold.where.edited.length > 0 ? { where: { ...fold.where.cwd !== void 0 ? { cwd: fold.where.cwd } : {}, edited: [...fold.where.edited] } } : {}
   };
 }
-function cap(s) {
+function cap2(s) {
   if (s.length <= SUBAGENT_SUMMARY_CAP) return s;
   return `${s.slice(0, SUBAGENT_SUMMARY_CAP - 1).replace(/[\uD800-\uDBFF]$/, "")}\u2026`;
 }
@@ -2000,7 +2084,7 @@ function notificationsOf(rec) {
     toolUseId,
     ...agentId ? { agentId } : {},
     returnedAt: ts,
-    ...summary ? { returnedSummary: cap(summary) } : {},
+    ...summary ? { returnedSummary: cap2(summary) } : {},
     // `completed` is the ordinary outcome; `stopped`, `killed` and `failed` are
     // the runtime saying it did not, so they are reported rather than smoothed.
     ...status !== void 0 && status !== "completed" ? { failed: true } : {}
@@ -2071,7 +2155,7 @@ function applySpawnEvents(fold, events) {
     if (event.returnedAt !== void 0) spawn.returnedAt = event.returnedAt;
     if (event.failed) spawn.failed = true;
     const summary = event.returnedSummary ?? (event.content === void 0 ? void 0 : flatten(event.content));
-    if (summary) spawn.returnedSummary = cap(summary);
+    if (summary) spawn.returnedSummary = cap2(summary);
   }
 }
 function bearsContext(rec) {
@@ -2094,13 +2178,14 @@ function foldSubagentRecords(fold, records) {
         const b = block;
         if (b.type === "tool_use") fold.toolCalls++;
         else if (b.type === "text" && typeof b.text === "string" && b.text.trim()) {
-          fold.summary = cap(b.text.replace(/\s+/g, " ").trim());
+          fold.summary = cap2(b.text.replace(/\s+/g, " ").trim());
         }
       }
     }
     if (bearsContext(rec)) moved = true;
     applySpawnEvents(fold, spawnEventsOf(rec));
   }
+  foldFacts(fold.where, records);
   for (const u of usageRecordsOf(records)) {
     const best = fold.usage.get(u.messageId);
     if (!best || u.usage.output_tokens > best.usage.output_tokens) fold.usage.set(u.messageId, u);
@@ -2112,7 +2197,7 @@ function stateOf(spawn, digest) {
   if (spawn.returnedAt !== void 0) return "returned";
   return digest && digest.records > 0 ? "running" : "queued";
 }
-function nodesOf(spawns, agent, parent, depth, facts, seen) {
+function nodesOf(spawns, agent, parent, depth, facts, seen, deps = {}) {
   const out = [];
   for (let i = 0; i < spawns.length; i++) {
     const spawn = spawns[i];
@@ -2131,7 +2216,7 @@ function nodesOf(spawns, agent, parent, depth, facts, seen) {
       siblingGroup: spawn.siblingGroup,
       state: stateOf(spawn, digest),
       queuedAt: spawn.queuedAt,
-      children: nodesOf(digest?.spawns ?? [], agent, spawn.toolUseId, depth + 1, facts, seen)
+      children: nodesOf(digest?.spawns ?? [], agent, spawn.toolUseId, depth + 1, facts, seen, deps)
     };
     const agentId = found?.agentId ?? spawn.agentId;
     const agentType = found?.meta?.agentType ?? spawn.agentType;
@@ -2141,6 +2226,10 @@ function nodesOf(spawns, agent, parent, depth, facts, seen) {
     if (agentType) node.agentType = agentType;
     if (model) node.model = model;
     if (description) node.description = description;
+    const work = workOf({ dispatched: description || spawn.name || found?.meta?.name });
+    if (work) node.work = work;
+    const where = whereOf(digest?.where, deps.sessionFolder ?? "", deps.repoOf ?? (() => void 0));
+    if (where) node.where = where;
     if (started !== void 0) node.startedAt = started;
     if (spawn.returnedAt !== void 0) {
       node.returnedAt = spawn.returnedAt;
@@ -2159,10 +2248,10 @@ function nodesOf(spawns, agent, parent, depth, facts, seen) {
   }
   return out;
 }
-function buildSubagentTree(roots, facts) {
+function buildSubagentTree(roots, facts, deps = {}) {
   const tree = {};
   for (const root of roots) {
-    const nodes = nodesOf(root.spawns, root.agent, root.agent, 1, facts, /* @__PURE__ */ new Set());
+    const nodes = nodesOf(root.spawns, root.agent, root.agent, 1, facts, /* @__PURE__ */ new Set(), deps);
     if (nodes.length > 0) tree[root.agent] = nodes;
   }
   return tree;
@@ -2920,9 +3009,9 @@ function mergeMail(existing, incoming) {
       kept.set(id, { ...message, msgId: id });
       continue;
     }
-    const read = previous.read || message.read;
-    if (previous.tsIsDelivery && !message.tsIsDelivery) kept.set(id, { ...message, msgId: id, read });
-    else if (read !== previous.read) kept.set(id, { ...previous, read });
+    const read2 = previous.read || message.read;
+    if (previous.tsIsDelivery && !message.tsIsDelivery) kept.set(id, { ...message, msgId: id, read: read2 });
+    else if (read2 !== previous.read) kept.set(id, { ...previous, read: read2 });
   }
   return [...kept.values()].sort((a, b) => a.ts - b.ts);
 }
@@ -2943,7 +3032,7 @@ var TOOL_INPUT_KEYS = [
   "taskId"
 ];
 var INDENT = /^[^\S\n]*/;
-function tidy(s) {
+function tidy2(s) {
   return s.split("\n").map((line) => {
     const indent = INDENT.exec(line)[0];
     const body = line.slice(indent.length).replace(/[^\S\n]+/g, " ").trimEnd();
@@ -2974,7 +3063,7 @@ function describeTool(name, input) {
     const value = fields[key2];
     if (typeof value === "string" && value.trim()) {
       const shown = name === "Bash" ? value.replace(LEADING_CD, "") : value;
-      return capText(`${name}(${tidy(shown)})`);
+      return capText(`${name}(${tidy2(shown)})`);
     }
   }
   return name;
@@ -3058,7 +3147,7 @@ function diffOfToolUse(name, input, agent, ts) {
 function deliveryDrafts(content) {
   const drafts = [];
   for (const part of splitTeammateDelivery(content)) {
-    const text = tidy(part.text);
+    const text = tidy2(part.text);
     if (!text) continue;
     const marker = markerForUserText(part.text);
     if (part.from === void 0) {
@@ -3074,14 +3163,14 @@ function isPromptTurn(rec) {
   const content = rec.message?.content;
   if (typeof content === "string") {
     return splitTeammateDelivery(content).some(
-      (part) => part.from === void 0 && tidy(part.text) !== "" && markerForUserText(part.text) === "\u276F"
+      (part) => part.from === void 0 && tidy2(part.text) !== "" && markerForUserText(part.text) === "\u276F"
     );
   }
   if (!Array.isArray(content)) return false;
   return content.some((block) => {
     if (!block || typeof block !== "object") return false;
     const b = block;
-    return b.type === "text" && typeof b.text === "string" && tidy(b.text) !== "";
+    return b.type === "text" && typeof b.text === "string" && tidy2(b.text) !== "";
   });
 }
 function markerForUserText(body) {
@@ -3115,9 +3204,9 @@ function answeredQuestions(result) {
   });
 }
 function resultText(content) {
-  if (typeof content === "string") return tidy(content);
+  if (typeof content === "string") return tidy2(content);
   if (Array.isArray(content)) {
-    return tidy(
+    return tidy2(
       content.map((block) => {
         if (block && typeof block === "object") {
           const text = block.text;
@@ -3127,7 +3216,7 @@ function resultText(content) {
       }).join(" ")
     );
   }
-  return tidy(JSON.stringify(content ?? ""));
+  return tidy2(JSON.stringify(content ?? ""));
 }
 function draftsOf(rec, agent = "") {
   if (!rec.uuid || !rec.timestamp) return null;
@@ -3149,7 +3238,7 @@ function draftsOf(rec, agent = "") {
           else if (text === DECLINE_MESSAGE) drafts.push({ marker: "\u23BF", text: "User declined to answer \xB7 wants to chat" });
           else if (text) drafts.push({ marker: markerForResult(text, b.is_error === true), text });
         } else if (b.type === "text" && typeof b.text === "string") {
-          const text = tidy(b.text);
+          const text = tidy2(b.text);
           if (text) drafts.push({ marker: "\u276F", text });
         }
       }
@@ -3159,7 +3248,7 @@ function draftsOf(rec, agent = "") {
       if (!block || typeof block !== "object") continue;
       const b = block;
       if (b.type === "text" && typeof b.text === "string") {
-        const text = tidy(b.text);
+        const text = tidy2(b.text);
         if (text) drafts.push({ marker: "\u23FA", text });
       } else if (b.type === "tool_use" && typeof b.name === "string") {
         const diff = diffOfToolUse(b.name, b.input, agent, ts);
@@ -3327,7 +3416,7 @@ function transcriptLineText(events, agent, id) {
   }
   return void 0;
 }
-function project(events, readOnly, now = Date.now()) {
+function project(events, readOnly, now = Date.now(), deps = {}) {
   let config = null;
   let sidecars = [];
   let branch;
@@ -3336,9 +3425,11 @@ function project(events, readOnly, now = Date.now()) {
   const records = /* @__PURE__ */ new Map();
   const seenRecords = /* @__PURE__ */ new Map();
   const tasksRaw = /* @__PURE__ */ new Map();
+  const completedAt = /* @__PURE__ */ new Map();
   const unread = /* @__PURE__ */ new Map();
   const substatus = /* @__PURE__ */ new Map();
   const currentTool = /* @__PURE__ */ new Map();
+  const whereFacts = /* @__PURE__ */ new Map();
   const errors = /* @__PURE__ */ new Map();
   const lastActivity = /* @__PURE__ */ new Map();
   const logClock = /* @__PURE__ */ new Map();
@@ -3385,15 +3476,18 @@ function project(events, readOnly, now = Date.now()) {
           records.set(p.agent, []);
           seenRecords.set(p.agent, /* @__PURE__ */ new Set());
           spawnFolds.set(p.agent, emptySubagentFold());
+          whereFacts.set(p.agent, emptyFacts());
         }
         const list = records.get(p.agent) ?? [];
         const seen = seenRecords.get(p.agent) ?? /* @__PURE__ */ new Set();
         const spawns = spawnFolds.get(p.agent) ?? emptySubagentFold();
+        const facts = whereFacts.get(p.agent) ?? emptyFacts();
         for (const rec of p.records) {
           const key2 = rec.uuid ?? "";
           if (key2 && seen.has(key2)) continue;
           if (key2) seen.add(key2);
           list.push(rec);
+          foldFacts(facts, [rec]);
           const tool = toolOf(rec);
           if (tool) currentTool.set(p.agent, tool);
           else if (rec.type === "user" && rec.toolUseResult !== void 0) {
@@ -3414,6 +3508,7 @@ function project(events, readOnly, now = Date.now()) {
         records.set(p.agent, list);
         seenRecords.set(p.agent, seen);
         spawnFolds.set(p.agent, spawns);
+        whereFacts.set(p.agent, facts);
         break;
       }
       case "subagent": {
@@ -3436,11 +3531,14 @@ function project(events, readOnly, now = Date.now()) {
           const closer = p.owner ?? prev.owner;
           if (p.status === "completed" && prev.status !== "completed" && closer) mark(closer, ev.ts, "closed", label);
         }
+        if (p.status !== "completed") completedAt.delete(p.id);
+        else if (prev?.status !== "completed" || !completedAt.has(p.id)) completedAt.set(p.id, ev.seq);
         tasksRaw.set(p.id, p);
         break;
       }
       case "task-removed": {
         tasksRaw.delete(ev.payload.id);
+        completedAt.delete(ev.payload.id);
         break;
       }
       case "mail": {
@@ -3555,6 +3653,27 @@ function project(events, readOnly, now = Date.now()) {
         status = "idle";
       }
     }
+    const owned = [...tasksRaw.values()].filter((t) => t.owner === id.name);
+    const doing = owned.find((t) => t.status === "in_progress");
+    const finished = status === "departed" ? owned.filter((t) => t.status === "completed").sort((a, b) => (completedAt.get(b.id) ?? -1) - (completedAt.get(a.id) ?? -1))[0] : void 0;
+    const task = doing ? doing.activeForm || doing.subject : finished?.subject;
+    const lastPrompt = () => {
+      const fromLines = [...lines].reverse().find((l) => l.marker === "\u276F");
+      if (fromLines) return fromLines.text;
+      for (let i = recs.length - 1; i >= 0; i--) {
+        if (isPromptTurn(recs[i])) return linesOf(recs[i], id.name).find((l) => l.marker === "\u276F")?.text;
+      }
+      return void 0;
+    };
+    const work = workOf({
+      task,
+      dispatched: id.role,
+      // workOf takes the first source with text — task, then dispatched, then
+      // prompt — so the prompt is only worth finding when the two before it are blank.
+      prompt: (task ?? "").trim() || id.role.trim() ? void 0 : lastPrompt(),
+      tool: status === "departed" ? void 0 : currentTool.get(id.name)
+    });
+    const where = whereOf(whereFacts.get(id.name), deps.sessionFolder ?? "", deps.repoOf ?? (() => void 0));
     return {
       name: id.name,
       agentId: id.agentId,
@@ -3565,6 +3684,8 @@ function project(events, readOnly, now = Date.now()) {
       color: id.color,
       status,
       currentTool: currentTool.get(id.name),
+      ...work ? { work } : {},
+      ...where ? { where } : {},
       turns: recs.reduce((n, rec) => n + (isPromptTurn(rec) ? 1 : 0), 0),
       turnStartedAt: recs.reduce((at, rec) => {
         if (!isPromptTurn(rec)) return at;
@@ -3608,7 +3729,8 @@ function project(events, readOnly, now = Date.now()) {
   }
   const subagents = buildSubagentTree(
     agents.map((a) => ({ agent: a.name, spawns: spawnFolds.get(a.name)?.spawns ?? [] })),
-    subagentFacts
+    subagentFacts,
+    deps
   );
   let taskCallTokens = 0;
   let taskCallCostUsd = 0;
@@ -4443,13 +4565,16 @@ function createStream(snapshot, coalesceMs = COALESCE_MS) {
 
 // src/shared/workflow-usage.ts
 function emptyWorkflowUsageFold() {
-  return { agents: /* @__PURE__ */ new Map() };
+  return { agents: /* @__PURE__ */ new Map(), where: /* @__PURE__ */ new Map() };
 }
 var WORKFLOW_AGENT_FILE = /^agent-(a[0-9a-f]{16})\.jsonl$/;
 function workflowAgentIdOf(basename) {
   return WORKFLOW_AGENT_FILE.exec(basename)?.[1] ?? null;
 }
 function foldWorkflowAgentRecords(fold, agentId, records) {
+  const facts = fold.where.get(agentId) ?? emptyFacts();
+  fold.where.set(agentId, facts);
+  foldFacts(facts, records);
   let turns = fold.agents.get(agentId);
   if (!turns) {
     turns = /* @__PURE__ */ new Map();
@@ -4509,7 +4634,13 @@ function workflowUsageOf(runId, fold) {
     split = addSplits(split, own);
     for (const turn of byMessage.values()) turns.push(turn);
     const model = [...byMessage.values()].sort((a, b) => a.ts - b.ts).at(-1)?.model;
-    agents.push({ agentId, split: own, ...model ? { model } : {} });
+    const facts = fold.where.get(agentId);
+    agents.push({
+      agentId,
+      split: own,
+      ...model ? { model } : {},
+      ...facts && (facts.cwd !== void 0 || facts.edited.length > 0) ? { where: { ...facts.cwd !== void 0 ? { cwd: facts.cwd } : {}, edited: [...facts.edited] } } : {}
+    });
   }
   return { runId, agents, split, burn: burnOf(turns) };
 }
@@ -4544,7 +4675,19 @@ function attachWorkflowUsage(agents, payload) {
 }
 
 // src/server/workflow.ts
-function foldWorkflows(events) {
+function placeAgent(live, agent, facts, deps) {
+  const dispatched = agent.label ? agent.phaseTitle ? `${agent.label} \xB7 ${agent.phaseTitle}` : agent.label : void 0;
+  const work = workOf({
+    dispatched,
+    prompt: agent.prompt,
+    tool: agent.state === "run" ? agent.lastTool : void 0,
+    unreported: live && !agent.label
+  });
+  const where = whereOf(facts, deps.sessionFolder ?? "", deps.repoOf ?? (() => void 0));
+  if (!work && !where) return agent;
+  return { ...agent, ...work ? { work } : {}, ...where ? { where } : {} };
+}
+function foldWorkflows(events, deps = {}) {
   const byRun = /* @__PURE__ */ new Map();
   const usage = /* @__PURE__ */ new Map();
   for (const event of events) {
@@ -4562,9 +4705,10 @@ function foldWorkflows(events) {
   }
   const runs = [...byRun.values()].map((run2) => {
     const measured = usage.get(run2.runId);
-    if (!measured || measured.agents.length === 0) return run2;
-    const { usage: rollup, agents } = attachWorkflowUsage(run2.agents, measured);
-    return { ...run2, agents, usage: rollup };
+    const attached = measured && measured.agents.length > 0 ? attachWorkflowUsage(run2.agents, measured) : void 0;
+    const base = attached ? { ...run2, agents: attached.agents, usage: attached.usage } : run2;
+    const facts = new Map((measured?.agents ?? []).map((a) => [a.agentId, a.where]));
+    return { ...base, agents: base.agents.map((a) => placeAgent(run2.live, a, facts.get(a.agentId), deps)) };
   });
   return runs.sort((a, b) => (b.startedAt ?? -1) - (a.startedAt ?? -1));
 }
@@ -6084,14 +6228,14 @@ async function transcriptMeta(file) {
         learnAsk(head);
         facts.cwd = lastCwds(head, path11.basename(path11.dirname(file))).filedUnder;
       }
-      let read = Buffer.alloc(size - offset);
-      await handle.read(read, 0, read.length, offset);
+      let read2 = Buffer.alloc(size - offset);
+      await handle.read(read2, 0, read2.length, offset);
       if (first && offset > 0) {
-        const cut = read.indexOf(10) + 1;
+        const cut = read2.indexOf(10) + 1;
         offset += cut;
-        read = read.subarray(cut);
+        read2 = read2.subarray(cut);
       }
-      const whole = read.subarray(0, read.lastIndexOf(10) + 1);
+      const whole = read2.subarray(0, read2.lastIndexOf(10) + 1);
       if (first) facts.fromTop = offset === 0;
       if (facts.fromTop) learnAsk(whole);
       facts.spoke = facts.spoke || whole.includes('"type":"user"');
@@ -6677,20 +6821,20 @@ async function drain(filePath, state) {
   const length = st.size - next.offset;
   if (length <= 0) return { lines: [], state: next, fromStart: false, mtimeMs };
   const buf = Buffer.alloc(length);
-  let read = 0;
+  let read2 = 0;
   const fh = await fs12.open(filePath, "r");
   try {
-    while (read < length) {
-      const r = await fh.read(buf, read, length - read, next.offset + read);
+    while (read2 < length) {
+      const r = await fh.read(buf, read2, length - read2, next.offset + read2);
       if (r.bytesRead === 0) break;
-      read += r.bytesRead;
+      read2 += r.bytesRead;
     }
   } finally {
     await fh.close();
   }
-  const chunk = next.partial + buf.subarray(0, read).toString("utf8");
+  const chunk = next.partial + buf.subarray(0, read2).toString("utf8");
   const cut = chunk.lastIndexOf("\n");
-  const offset = next.offset + read;
+  const offset = next.offset + read2;
   if (cut === -1) {
     return {
       lines: [],
@@ -7765,6 +7909,130 @@ function createClaudeHarness({ home, cwd }) {
   };
 }
 
+// src/server/repos.ts
+import { promises as fs15 } from "node:fs";
+import path18 from "node:path";
+var BRANCH_TTL_MS = 5e3;
+var MISS_TTL_MS = 3e4;
+var read = (file) => fs15.readFile(file, "utf8").catch(() => void 0);
+async function locate(folder) {
+  const start = path18.resolve(folder);
+  if (!(await fs15.stat(start).catch(() => void 0))?.isDirectory()) return void 0;
+  let dir = start;
+  for (; ; ) {
+    const dotGit = path18.join(dir, ".git");
+    const stat = await fs15.stat(dotGit).catch(() => void 0);
+    if (stat?.isDirectory()) return { root: dir, gitDir: dotGit, commonDir: dotGit, worktree: false };
+    if (stat?.isFile()) {
+      const pointer = /^gitdir:\s*(.+)$/m.exec(await read(dotGit) ?? "");
+      if (pointer) {
+        const gitDir = path18.resolve(dir, pointer[1].trim());
+        const common = (await read(path18.join(gitDir, "commondir")))?.trim();
+        return common ? { root: dir, gitDir, commonDir: path18.resolve(gitDir, common), worktree: true } : { root: dir, gitDir, commonDir: gitDir, worktree: false };
+      }
+    }
+    const parent = path18.dirname(dir);
+    if (parent === dir) return void 0;
+    dir = parent;
+  }
+}
+async function branchOf2(gitDir) {
+  const head = (await read(path18.join(gitDir, "HEAD")))?.trim();
+  const ref = head && /^ref:\s*refs\/heads\/(.+)$/.exec(head);
+  return ref ? ref[1] : void 0;
+}
+function remoteUrl(config) {
+  const urls = /* @__PURE__ */ new Map();
+  let current;
+  for (const line of config.split("\n")) {
+    const section = /^\s*\[remote "([^"]+)"\]\s*$/.exec(line);
+    if (section) {
+      current = section[1];
+      continue;
+    }
+    if (/^\s*\[/.test(line)) {
+      current = void 0;
+      continue;
+    }
+    const url = /^\s*url\s*=\s*(.+?)\s*$/.exec(line);
+    if (current && url && !urls.has(current)) urls.set(current, url[1]);
+  }
+  return urls.get("origin") ?? [...urls.values()][0];
+}
+function nameOfRemote(url) {
+  const bare2 = url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, "$1").replace(/^[^@/:]+@/, "").replace(/^[a-z][a-z0-9+.-]*:\/\//i, "");
+  const parts = bare2.split(/[/:]/).filter(Boolean);
+  if (parts.length < 2) return void 0;
+  return parts[parts.length - 1].replace(/\.git$/, "") || void 0;
+}
+async function lookup(folder) {
+  const found = await locate(folder);
+  if (!found) return void 0;
+  const key2 = await fs15.realpath(found.commonDir).catch(() => found.commonDir);
+  const remote = remoteUrl(await read(path18.join(found.commonDir, "config")) ?? "");
+  const folderName = path18.basename(found.commonDir) === ".git" ? path18.basename(path18.dirname(found.commonDir)) : path18.basename(found.commonDir).replace(/\.git$/, "");
+  const branch = await branchOf2(found.gitDir);
+  const repo = {
+    key: key2,
+    name: remote && nameOfRemote(remote) || folderName,
+    root: found.root,
+    ...branch ? { branch } : {},
+    worktree: found.worktree
+  };
+  return { repo, gitDir: found.gitDir };
+}
+var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function createRepos(options = {}) {
+  const now = options.now ?? Date.now;
+  const cache = /* @__PURE__ */ new Map();
+  const lookups = /* @__PURE__ */ new Map();
+  const kicked = /* @__PURE__ */ new Set();
+  const listeners = /* @__PURE__ */ new Set();
+  const fresh = (entry) => now() - entry.at <= (entry.repo ? BRANCH_TTL_MS : MISS_TTL_MS);
+  const resolve = async (folder) => {
+    const held = cache.get(folder);
+    if (held?.repo && held.gitDir) {
+      const branch = await branchOf2(held.gitDir);
+      const { branch: _old, ...rest } = held.repo;
+      const repo = { ...rest, ...branch ? { branch } : {} };
+      cache.set(folder, { repo, gitDir: held.gitDir, at: now() });
+      return repo;
+    }
+    const found = await lookup(folder);
+    cache.set(folder, { repo: found?.repo, gitDir: found?.gitDir, at: now() });
+    return found?.repo;
+  };
+  const of = (folder) => {
+    const held = cache.get(folder);
+    if (held && fresh(held)) return Promise.resolve(held.repo);
+    const running = lookups.get(folder);
+    if (running) return running;
+    const next = resolve(folder).finally(() => lookups.delete(folder));
+    lookups.set(folder, next);
+    return next;
+  };
+  return {
+    of,
+    peek(folder) {
+      const held = cache.get(folder);
+      if (!held || !fresh(held)) {
+        if (!kicked.has(folder)) {
+          kicked.add(folder);
+          const before = held?.repo;
+          void of(folder).then((after) => {
+            if (!same(before, after)) for (const cb of listeners) cb();
+          }).catch(() => void 0).finally(() => kicked.delete(folder));
+        }
+      }
+      return held?.repo;
+    },
+    onResolved(cb) {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    }
+  };
+}
+
 // src/shared/harness.ts
 var HARNESS_IDS = ["claude", "codex", "cursor"];
 var SEPARATOR = "__";
@@ -7777,7 +8045,7 @@ function parseSessionKey(key2) {
 
 // src/server/harness/registry.ts
 var markCurrent = (rows, session, team) => rows.map((r) => ({ ...r, current: r.id === session || team !== "" && r.team === team }));
-function createRegistry(harnesses) {
+function createRegistry(harnesses, repos) {
   const lastRows = /* @__PURE__ */ new Map();
   const askAll = (what, ask) => Promise.all(
     harnesses.map(async (h) => {
@@ -7789,6 +8057,20 @@ function createRegistry(harnesses) {
       }
     })
   );
+  const withRepo = async (rows) => {
+    if (!repos) return rows;
+    return Promise.all(
+      rows.map(async (row) => {
+        try {
+          const repo = await repos.of(row.folder);
+          return repo ? { ...row, repo } : row;
+        } catch (err) {
+          logError("repository of a session", err);
+          return row;
+        }
+      })
+    );
+  };
   const find = (session) => harnesses.find((h) => h.info.id === parseSessionKey(session).harness);
   return {
     infos: harnesses.map((h) => h.info),
@@ -7825,7 +8107,7 @@ function createRegistry(harnesses) {
       for (const { id, value } of answers) if (value) lastRows.set(id, value.rows);
       return {
         // A failed read keeps the rows it had, so one bad read cannot empty the picker.
-        rows: answers.flatMap(({ id, value }) => value?.rows ?? markCurrent(lastRows.get(id) ?? [], current, current)),
+        rows: await withRepo(answers.flatMap(({ id, value }) => value?.rows ?? markCurrent(lastRows.get(id) ?? [], current, current))),
         looks: new Map(answers.flatMap(({ id, value }) => value ? [[id, value.look]] : [])),
         running: answers.reduce((n, { value }) => n + (value?.running ?? 0), 0),
         complete: answers.every(({ value }) => value !== void 0)
@@ -7843,7 +8125,7 @@ function createRegistry(harnesses) {
       if (answers.every(({ value }) => value === void 0)) {
         throw new Error("no harness could list its ended sessions");
       }
-      return answers.flatMap(({ value }) => value ?? []).sort((a, b) => b.endedAt - a.endedAt);
+      return withRepo(answers.flatMap(({ value }) => value ?? []).sort((a, b) => b.endedAt - a.endedAt));
     }
   };
 }
@@ -7851,6 +8133,9 @@ function createRegistry(harnesses) {
 // src/server/index.ts
 var DEFAULT_PORT = 4823;
 var FOLLOW_INTERVAL_MS = 3e3;
+function folderOfShown(rows, shown, session, team) {
+  return (rows.find((r) => r.id === shown) ?? markCurrent(rows, session, team).find((r) => r.current))?.folder;
+}
 var SECONDARY_IDLE_MS = 3e4;
 var IDLE_EXIT_TICKS = 10;
 function parseArgs(argv) {
@@ -7858,7 +8143,7 @@ function parseArgs(argv) {
   let port = DEFAULT_PORT;
   let readOnly = false;
   let confirm = false;
-  let claudeHome = process.env.CLAUDE_CONFIG_DIR || path18.join(os2.homedir(), ".claude");
+  let claudeHome = process.env.CLAUDE_CONFIG_DIR || path19.join(os2.homedir(), ".claude");
   let team;
   let session;
   let cwd = process.cwd();
@@ -7890,8 +8175,8 @@ function parseArgs(argv) {
     readOnly,
     confirm,
     claudeHome,
-    settingsPath: path18.join(claudeHome, "settings.json"),
-    dbPath: path18.join(claudeHome, "team8-ai", "events.db"),
+    settingsPath: path19.join(claudeHome, "settings.json"),
+    dbPath: path19.join(claudeHome, "team8-ai", "events.db"),
     team,
     session,
     cwd,
@@ -7964,9 +8249,10 @@ async function main(argv, extra = []) {
     logError(`port ${cli.port} unavailable, exiting`, err);
     process.exit(1);
   }
-  setTeamsRoot(path18.join(cli.claudeHome, "teams"));
+  setTeamsRoot(path19.join(cli.claudeHome, "teams"));
   const claude = createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd });
-  const registry = createRegistry([claude, ...extra]);
+  const repos = createRepos();
+  const registry = createRegistry([claude, ...extra], repos);
   const booted = await registry.initial({ team: cli.team, session: cli.session });
   let leadSessionId = booted?.session || void 0;
   const store = openStore(cli.dbPath, booted?.team ?? "");
@@ -7987,8 +8273,10 @@ async function main(argv, extra = []) {
   watch2(watching);
   const publish = () => {
     const events = store.replay();
-    const team = project(events, cli.readOnly);
-    const workflows = foldWorkflows(events);
+    const sessionFolder = liveRows ? folderOfShown(liveRows, (currentTeam ? leadSessionId : currentSession) ?? "", currentSession, currentTeam) : void 0;
+    const where = { repoOf: (folder) => repos.peek(folder), sessionFolder };
+    const team = project(events, cli.readOnly, Date.now(), where);
+    const workflows = foldWorkflows(events, where);
     const lead = (team.agents.find((a) => a.isLead) ?? team.agents[0])?.name;
     briefs.observe({ agents: team.agents, tasks: team.tasks }, hub.clients > 0);
     const foreign = permits.list().filter((p) => p.session !== void 0);
@@ -8020,6 +8308,7 @@ async function main(argv, extra = []) {
     };
   };
   const hub = createStream(publish);
+  repos.onResolved(() => hub.publish());
   const live = {
     append(kind, payload, agent) {
       const ev = store.append(kind, payload, agent);
@@ -8382,7 +8671,7 @@ async function main(argv, extra = []) {
   process.on("SIGTERM", stop);
   return 0;
 }
-if (process.argv[1] && import.meta.url.endsWith(path18.basename(process.argv[1]))) {
+if (process.argv[1] && import.meta.url.endsWith(path19.basename(process.argv[1]))) {
   main(process.argv.slice(2)).then((code) => {
     process.exitCode = code;
   }).catch((err) => {
@@ -8396,6 +8685,7 @@ export {
   IDLE_EXIT_TICKS,
   SECONDARY_IDLE_MS,
   fencedSink,
+  folderOfShown,
   main,
   parseArgs
 };
