@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRepos } from './repos';
+import { createRepos, nameOfRemote } from './repos';
 
 let dir: string;
 let clock: number;
@@ -176,5 +176,22 @@ describe('repos', () => {
     repos.peek(root);
     await new Promise((r) => setTimeout(r, 20));
     expect(landed).not.toHaveBeenCalled();
+  });
+});
+
+describe('nameOfRemote', () => {
+  it.each([
+    ['https://user:tok@github.com/acme/widgets.git', 'widgets'],
+    ['git@github.com:acme/widgets.git', 'widgets'],
+    ['https://user:tok@github.com', undefined],
+    ['https://tok@host', undefined],
+  ])('names %s without its credential', (url, name) => {
+    const result = nameOfRemote(url);
+    expect(result).toBe(name);
+    expect(JSON.stringify(result) ?? '').not.toContain('tok');
+  });
+
+  it('names a local path remote after its last segment', () => {
+    expect(nameOfRemote('/srv/git/r.git')).toBe('r');
   });
 });
