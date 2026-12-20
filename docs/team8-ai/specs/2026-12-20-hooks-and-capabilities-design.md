@@ -37,7 +37,7 @@ Cursor can load hooks written for Claude Code, so one event may reach the consol
 
 ### Frame and browser
 
-The frame carries the capabilities of the session on screen, read from its adapter. The browser reads them through one context (`useCapabilities`) and never compares a harness name. The rules:
+The frame already carries every harness's capabilities (`harnesses`) and the harness of the session on screen (`harness`), so no new field is needed: the browser derives the capabilities of the session shown from those two, through one hook (`useCapabilities`), and never compares a harness name. The rules:
 
 - No `messaging`: no composer and no comms view (the tab, the route and the "chat about this" focus).
 - No `approvals`: no allow or deny buttons on a card; the card still shows.
@@ -45,11 +45,11 @@ The frame carries the capabilities of the session on screen, read from its adapt
 - No `brief`: no brief panel, and the server starts no process to write one.
 - `teams`, `workflows` and `tasks` decide the team, workflow and tasks views the same way.
 
-A frame without capabilities (an older server) reads as the full Claude Code set, so a newer browser against an older server draws what it drew before.
+A frame with no `harness` (nothing on screen yet) or one whose harness is not listed reads as the full Claude Code set, so the browser draws what it drew before.
 
 ### Through the adapter
 
-Three things move behind the adapter as optional methods tied to a capability: sending a message to a teammate (the mailbox), the resume command of an ended session, and the overview brief's input and run. The mailbox and the reading of session files leave `src/server` for `src/server/harness/claude`.
+Three things move behind the adapter: sending a message to a teammate (`messaging.send`, tied to the `messaging` capability), the resume command of an ended session (`resume(row)`, which fills `PastSession.resume`, so the browser never spells `claude --resume`), and the gate on the overview brief (the server writes none when the session's harness lacks `brief`). The mailbox leaves `src/server/control` for `src/server/harness/claude`, and so does the reader of the transcript behind an AskUserQuestion hold (`ingest/ask-context.ts`), reached through the hook translator.
 
 ### Boundary
 
