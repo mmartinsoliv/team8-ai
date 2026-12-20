@@ -19,6 +19,7 @@ import { logError, logInfo } from './log';
 import { runMeasure } from './measure/cli';
 import { createClaudeHarness } from './harness/claude';
 import type { Feed, Harness, Look, ResumeMarker, SessionTarget, TargetFacts } from './harness/contract';
+import { createRepos } from './repos';
 import { createRegistry, markCurrent, type Looks } from './harness/registry';
 import { parseSessionKey } from '../shared/harness';
 import { higherMode, observedModeOf, type SessionMode } from '../shared/session-mode';
@@ -244,7 +245,8 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
   // The mailbox still writes there itself, until messaging moves behind the adapter (#6).
   setTeamsRoot(path.join(cli.claudeHome, 'teams'));
   const claude = createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd });
-  const registry = createRegistry([claude, ...extra]);
+  const repos = createRepos();
+  const registry = createRegistry([claude, ...extra], repos);
 
   // A team can be named before its config.json is written (the launcher
   // announces before the spawn that creates it); the feed below picks it up.
@@ -290,8 +292,11 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
 
   const publish = (): TeamState => {
     const events = store.replay();
-    const team = project(events, cli.readOnly);
-    const workflows = foldWorkflows(events);
+    // The agents with no folder of their own inherit the one of the session on screen.
+    const sessionFolder = liveRows ? markCurrent(liveRows, currentSession, currentTeam).find((r) => r.current)?.folder : undefined;
+    const where = { repoOf: (folder: string) => repos.peek(folder), sessionFolder };
+    const team = project(events, cli.readOnly, Date.now(), where);
+    const workflows = foldWorkflows(events, where);
     const lead = (team.agents.find((a) => a.isLead) ?? team.agents[0])?.name;
     // The re-run rule lives here because this is the only place the folded task
     // list exists. It is a signature comparison per frame and a no-op until
@@ -332,6 +337,8 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
   };
 
   const hub = createStream(publish);
+  // A lookup that lands changes what the frame says about where agents work.
+  repos.onResolved(() => hub.publish());
 
   // Every append is a state change, so the store is the single publish point;
   // the fold runs per coalesced flush rather than being cached, which at a few

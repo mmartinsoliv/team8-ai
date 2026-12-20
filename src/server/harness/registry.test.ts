@@ -1,7 +1,8 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Repo } from '../../shared/domain';
 import { parseSessionKey } from '../../shared/harness';
 import type { Harness, Look, SessionTarget } from './contract';
 import { fakeHarness, fakeRecord, harnessContract, liveRow, pastRow } from './contract.testkit';
@@ -122,4 +123,40 @@ it('picks for auto in adapter order, and stays put while an earlier adapter cann
   const some = lookWith({ preferred: async () => target('theirs') });
   expect((await registry.preferred(new Map([['claude', none], ['codex', some]]), ''))?.key).toBe('theirs');
   expect(await registry.preferred(new Map([['codex', some]]), '')).toBeUndefined();
+});
+
+describe('the repository on a session', () => {
+  const api: Repo = { key: 'K', name: 'api', root: '/r/api', worktree: false };
+  const repos = { of: async (folder: string) => (folder.startsWith('/r/api') ? api : undefined) };
+  const codex = () => fakeHarness(
+    [liveRow({ id: 'codex__in', folder: '/r/api/src' }), liveRow({ id: 'codex__out', folder: '/tmp/x' })],
+    [pastRow({ id: 'codex__old', folder: '/r/api' }), pastRow({ id: 'codex__loose', folder: '/tmp/y' })],
+  );
+
+  it('puts it on each live row and each ended session, and leaves it off outside git', async () => {
+    const registry = createRegistry([codex()], repos);
+    const { rows } = await registry.listLive('');
+    expect(rows.find((r) => r.id === 'codex__in')?.repo).toEqual(api);
+    expect(rows.find((r) => r.id === 'codex__out')).not.toHaveProperty('repo');
+    const past = await registry.listPast();
+    expect(past.find((r) => r.id === 'codex__old')?.repo).toEqual(api);
+    expect(past.find((r) => r.id === 'codex__loose')).not.toHaveProperty('repo');
+  });
+
+  it('costs a row its repository, and nothing more, when the lookup fails', async () => {
+    const broken = { of: async () => { throw new Error('unreadable'); } };
+    const { rows } = await createRegistry([codex()], broken).listLive('');
+    expect(rows.map((r) => r.id).sort()).toEqual(['codex__in', 'codex__out']);
+    expect(rows.every((r) => r.repo === undefined)).toBe(true);
+  });
+
+  it('keeps it on the rows it holds when a listing fails', async () => {
+    let fail = false;
+    const flaky = { ...codex(), listLive: async (current: string) => { if (fail) throw new Error('x'); return codex().listLive(current); } };
+    const registry = createRegistry([flaky], repos);
+    await registry.listLive('');
+    fail = true;
+    const { rows } = await registry.listLive('');
+    expect(rows.find((r) => r.id === 'codex__in')?.repo).toEqual(api);
+  });
 });

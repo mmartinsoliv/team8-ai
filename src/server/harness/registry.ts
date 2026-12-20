@@ -1,6 +1,7 @@
-import type { PastSession, SessionRow } from '../../shared/domain';
+import type { PastSession, Repo, SessionRow } from '../../shared/domain';
 import { parseSessionKey, type HarnessId, type HarnessInfo } from '../../shared/harness';
 import { logError } from '../log';
+import type { Repos } from '../repos';
 import type { Harness, Look, SessionTarget, TeamTarget } from './contract';
 
 /** `complete` is false when an adapter failed: the count is then a floor, not an answer. */
@@ -31,7 +32,7 @@ export const markCurrent = (rows: SessionRow[], session: string, team: string): 
   rows.map((r) => ({ ...r, current: r.id === session || (team !== '' && r.team === team) }));
 
 /** Asks every adapter, and lets one that fails cost only its own answer. */
-export function createRegistry(harnesses: readonly Harness[]): Registry {
+export function createRegistry(harnesses: readonly Harness[], repos?: Pick<Repos, 'of'>): Registry {
   const lastRows = new Map<HarnessId, SessionRow[]>();
   const askAll = <T>(what: string, ask: (h: Harness) => Promise<T>) =>
     Promise.all(
@@ -44,6 +45,22 @@ export function createRegistry(harnesses: readonly Harness[]): Registry {
         }
       }),
     );
+
+  /** The repository of each row's folder. One that cannot be read costs its row the label and nothing else. */
+  const withRepo = async <T extends { folder: string; repo?: Repo }>(rows: T[]): Promise<T[]> => {
+    if (!repos) return rows;
+    return Promise.all(
+      rows.map(async (row) => {
+        try {
+          const repo = await repos.of(row.folder);
+          return repo ? { ...row, repo } : row;
+        } catch (err) {
+          logError('repository of a session', err);
+          return row;
+        }
+      }),
+    );
+  };
 
   const find = (session: string) => harnesses.find((h) => h.info.id === parseSessionKey(session).harness);
 
@@ -83,7 +100,7 @@ export function createRegistry(harnesses: readonly Harness[]): Registry {
       for (const { id, value } of answers) if (value) lastRows.set(id, value.rows);
       return {
         // A failed read keeps the rows it had, so one bad read cannot empty the picker.
-        rows: answers.flatMap(({ id, value }) => value?.rows ?? markCurrent(lastRows.get(id) ?? [], current, current)),
+        rows: await withRepo(answers.flatMap(({ id, value }) => value?.rows ?? markCurrent(lastRows.get(id) ?? [], current, current))),
         looks: new Map(answers.flatMap(({ id, value }) => (value ? [[id, value.look] as const] : []))),
         running: answers.reduce((n, { value }) => n + (value?.running ?? 0), 0),
         complete: answers.every(({ value }) => value !== undefined),
@@ -101,7 +118,7 @@ export function createRegistry(harnesses: readonly Harness[]): Registry {
       if (answers.every(({ value }) => value === undefined)) {
         throw new Error('no harness could list its ended sessions');
       }
-      return answers.flatMap(({ value }) => value ?? []).sort((a, b) => b.endedAt - a.endedAt);
+      return withRepo(answers.flatMap(({ value }) => value ?? []).sort((a, b) => b.endedAt - a.endedAt));
     },
   };
 }
