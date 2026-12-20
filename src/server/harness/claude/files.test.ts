@@ -2103,7 +2103,7 @@ describe('subagent trees', () => {
     );
   }
 
-  // Scoped up front, as index.ts scopes a real ingest from discoverTeam: the
+  // Scoped up front, as the adapter's open() scopes a real ingest: the
   // lead's OWN session transcript is only claimable once the chain names its
   // session, and a watcher that reaches it first consumes the bytes either way.
   async function sweep(): Promise<StoredEvent[]> {

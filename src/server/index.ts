@@ -783,10 +783,10 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
   const followRealTeam = async (): Promise<void> => {
     if (switching) return;
     // Snapshotted before the listing awaits: moveTo bumps
-    // `generation` synchronously as their first act, so a switch that starts
+    // `generation` synchronously as its first act, so a switch that starts
     // and finishes entirely during the listing below is detectable here even
     // though it also resets `switching` back to false before we resume — the
-    // same bug `onTeam`'s `gen !== generation` check guards against.
+    // same bug `onTarget`'s `gen !== generation` check guards against.
     const gen = generation;
     const { rows, running, complete, looks } = await registry.listLive(currentTeam || currentSession);
     // `claude plugin update` can land a newer build while this one serves.
