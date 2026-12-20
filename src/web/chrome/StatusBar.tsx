@@ -34,6 +34,8 @@ export const METRIC_RANK: Record<string, number> = {
   // Newest addition, never part of the budget the rest of this order was
   // measured against — it sheds before everything above it.
   subagents: 7,
+  // Where the session lives is context, not a figure: it sheds before the rest.
+  repo: 8,
 };
 
 /**
@@ -112,7 +114,15 @@ export function StatusBar({
 
   // Reading order — the handoff's arrangement. What goes when the bar runs out
   // of room is METRIC_RANK's business, not this list's.
+  const repo = state.sessions?.find((r) => r.current)?.repo;
   const metrics: ReactElement[] = [
+    ...(repo
+      ? [
+          <span key="repo" data-testid="status-repo" title={repo.root} style={{ color: 'var(--color-neutral-500)', ...METRIC }}>
+            {`${repo.name}${repo.worktree ? ' · worktree' : ''}`}
+          </span>,
+        ]
+      : []),
     ...(state.branch
       ? [
           <span

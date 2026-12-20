@@ -333,7 +333,9 @@ it('sheds the extras first and the branch never, per the design order', () => {
   // in between has already been paid. Branch outlives every one of them.
   // `subagents` is the newest addition and was never part of the 1180px budget
   // the rest of this order was measured against, so it sheds before all of them.
+  // `repo` is context rather than a figure, so it goes before even those.
   expect(shedFirstToLast).toEqual([
+    'repo',
     'subagents',
     'limits',
     'tokens',
@@ -501,4 +503,29 @@ it('dims to .35 when asked, and not otherwise — first light lowers the chrome,
   );
   expect(screen.getByTestId('bar').style.opacity).toBe('0.35');
   expect(screen.getByRole('tablist')).toBeTruthy();
+});
+
+function barWith(sessions: ReturnType<typeof sampleTeamState>['sessions']) {
+  render(
+    <StatusBar
+      state={{ ...sampleTeamState(), sessions }}
+      view="wall"
+      onViewChange={vi.fn()}
+      now={FIXTURE_NOW}
+      teamsOpen={false}
+      onTeamsOpenChange={vi.fn()}
+      onSelectRun={vi.fn()}
+      appearance={APPEARANCE}
+    />,
+  );
+}
+
+it('names the repository of the session on screen, and nothing outside git', () => {
+  const rows = sampleTeamState().sessions ?? [];
+  const repo = { key: 'K1', name: 'api', root: '/w/api', worktree: false };
+  barWith(rows.map((r) => ({ ...r, ...(r.current ? { repo } : {}) })));
+  expect(screen.getByTestId('status-repo').textContent).toBe('api');
+  cleanup();
+  barWith(rows.map((r) => ({ ...r, repo: undefined })));
+  expect(screen.queryByTestId('status-repo')).toBeNull();
 });

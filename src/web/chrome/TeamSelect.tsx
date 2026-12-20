@@ -357,6 +357,11 @@ export function TeamSelect({ current, sessionName, harness, mode, plannedMode, o
               {folderBase(row.folder)}
             </span>
           )}
+          {row.repo && (
+            <span data-testid="team-repo" title={row.repo.root} style={{ color: 'var(--color-neutral-500)', fontSize: '10.5px', whiteSpace: 'nowrap', flex: 'none' }}>
+              {`${row.repo.name}${row.repo.worktree ? ' · worktree' : ''}`}
+            </span>
+          )}
           {row.branch && (
             <span
               data-testid="team-branch"

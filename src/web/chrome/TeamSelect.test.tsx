@@ -244,3 +244,11 @@ it('draws the harness alone on a frame that has no mode yet', () => {
   expect(within(trigger).getByTestId('session-harness').textContent).toBe('claude');
   expect(within(trigger).queryByTestId('session-mode')).toBeNull();
 });
+
+it('names the repository on a row, marks a worktree, and draws none for a session outside git', () => {
+  const repo = { key: 'K1', name: 'api', root: '/w/api-tree', worktree: true };
+  renderSelect({ sessions: [{ ...SESSIONS[0], repo }, { ...SESSIONS[1] }] });
+  const tags = screen.getAllByTestId('team-repo');
+  expect(tags).toHaveLength(1);
+  expect(tags[0].textContent).toBe('api · worktree');
+});

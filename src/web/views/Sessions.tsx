@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import type { BuildInfo, PastSession, SessionRow } from '../../shared/domain';
+import type { BuildInfo, PastSession, Repo, SessionRow } from '../../shared/domain';
 import { BuildChip } from '../chrome/Bar';
 import { ConfigMenu } from '../chrome/ConfigMenu';
 import { Logo } from '../chrome/Logo';
@@ -8,7 +8,7 @@ import { folderBase } from '../chrome/TeamSelect';
 import { shortPath } from '../format';
 import type { SettingsStore } from '../state/useSettings';
 import { useSwitch, type SwitchOutcome } from '../state/useSwitch';
-import { ago, foldersAcross, liveOrder, matches, resumeCommand } from './sessions-list';
+import { ago, foldersAcross, liveOrder, matches, matchesRepo, reposAcross, resumeCommand } from './sessions-list';
 
 const PAGE = 50;
 const COPIED_MS = 2000;
@@ -63,6 +63,7 @@ export function Sessions({ live, here, now, appearance, build, onLeave }: Sessio
   const [past, setPast] = useState<Past>({ kind: 'pending' });
   const [query, setQuery] = useState('');
   const [folder, setFolder] = useState('');
+  const [repoKey, setRepoKey] = useState('');
   const [limit, setLimit] = useState(PAGE);
   // By id, not by position: the live rows reorder under it as sessions go busy.
   const [cursor, setCursor] = useState<string | null>(null);
@@ -100,9 +101,14 @@ export function Sessions({ live, here, now, appearance, build, onLeave }: Sessio
     return past.kind === 'ready' ? past.rows.filter((r) => !running.has(r.id)) : [];
   }, [past, liveIds]);
   const folders = useMemo(() => foldersAcross(live, ended), [live, ended]);
-  // A folder whose last session went away takes its filter with it.
+  const repos = useMemo(() => reposAcross(live, ended), [live, ended]);
+  // A folder or repository whose last session went away takes its filter with it.
   const scope = folders.includes(folder) ? folder : '';
-  const wanted = (r: SessionRow | PastSession) => (scope === '' || r.folder === scope) && matches(r, query);
+  const repoScope = repos.some((r) => r.key === repoKey) ? repoKey : '';
+  const wanted = (r: SessionRow | PastSession) =>
+    (scope === '' || r.folder === scope) && matchesRepo(r, repoScope) && matches(r, query);
+  // Two repositories can share a name; the path tells them apart.
+  const repoName = (r: Repo) => (repos.filter((o) => o.name === r.name).length > 1 ? `${r.name} · ${shortPath(r.root)}` : r.name);
   const liveRows = live.filter(wanted).sort(liveOrder);
   const endedRows = ended.filter(wanted);
   const drawn = endedRows.slice(0, limit);
@@ -201,7 +207,9 @@ export function Sessions({ live, here, now, appearance, build, onLeave }: Sessio
           {planned && <span data-testid="planned-mode" style={{ ...QUIET, fontSize: 10, whiteSpace: 'nowrap', flex: 'none' }}>{planned}</span>}
         </span>
         <span style={CELL}><SessionBadge harness={r.harness} mode={r.observedMode} /></span>
-        <span title={shortPath(r.folder)} style={{ ...CELL, ...QUIET }}>{folderBase(r.folder)}</span>
+        <span data-testid="session-where" title={shortPath(r.repo?.root ?? r.folder)} style={{ ...CELL, ...QUIET }}>
+          {r.repo ? `${r.repo.name}${r.repo.worktree ? ' · worktree' : ''}` : folderBase(r.folder)}
+        </span>
         <span title={r.branch} style={{ ...CELL, ...QUIET }}>{r.branch ?? ''}</span>
         {/* An ended row keeps its last column for the resume command. */}
         <span style={{ ...CELL, ...QUIET }}>{(action && onScreen) || state}</span>
@@ -216,7 +224,10 @@ export function Sessions({ live, here, now, appearance, build, onLeave }: Sessio
     );
   }
 
-  const nothing = query.trim() !== '' && liveRows.length === 0 && endedRows.length === 0 && past.kind === 'ready';
+  const filtered = scope !== '' || repoScope !== '';
+  const nothing = (query.trim() !== '' || filtered) && liveRows.length === 0 && endedRows.length === 0 && past.kind === 'ready';
+
+  const clearFilters = () => narrow(() => { setFolder(''); setRepoKey(''); });
 
   return (
     <div data-testid="sessions" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -253,6 +264,17 @@ export function Sessions({ live, here, now, appearance, build, onLeave }: Sessio
             <option key={f} value={f}>{`${folderBase(f)} · ${shortPath(f)}`}</option>
           ))}
         </select>
+        <select
+          aria-label="repository"
+          value={repoScope}
+          onChange={(e) => narrow(() => setRepoKey(e.target.value))}
+          style={{ ...CONTROL, flex: '0 1 auto', minWidth: 90, maxWidth: 200 }}
+        >
+          <option value="">all repositories</option>
+          {repos.map((r) => (
+            <option key={r.key} value={r.key}>{repoName(r)}</option>
+          ))}
+        </select>
         {build && <BuildChip build={build} />}
         <ConfigMenu appearance={appearance} open={configOpen} onOpenChange={setConfigOpen} />
       </div>
@@ -268,7 +290,12 @@ export function Sessions({ live, here, now, appearance, build, onLeave }: Sessio
         // The cursor row is the focus mark, as in the picker.
         style={{ flex: 1, minHeight: 0, padding: '16px 4px 24px', outline: 'none' }}
       >
-        {nothing && <p style={{ ...QUIET, padding: '0 10px' }}>{`nothing matches "${query.trim()}"`}</p>}
+        {nothing && (
+          <p style={{ ...QUIET, padding: '0 10px', display: 'flex', gap: 10 }}>
+            <span>{query.trim() !== '' ? `nothing matches "${query.trim()}"` : 'nothing matches these filters'}</span>
+            {filtered && <button type="button" onClick={clearFilters} style={LINK}>clear filters</button>}
+          </p>
+        )}
 
         <Section id="sessions-live" name="LIVE" count={liveRows.length}>
           {live.length === 0 && <p style={{ ...QUIET, margin: 0, padding: '4px 10px' }}>nothing live on this machine</p>}

@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest';
-import type { PastSession, SessionRow } from '../../shared/domain';
-import { ago, foldersAcross, liveOrder, matches, resumeCommand } from './sessions-list';
+import { describe, expect, it } from 'vitest';
+import type { PastSession, Repo, SessionRow } from '../../shared/domain';
+import { ago, foldersAcross, liveOrder, matches, matchesRepo, reposAcross, resumeCommand } from './sessions-list';
 
 const live = (over: Partial<SessionRow>): SessionRow => ({
   id: 'l1', harness: 'claude', title: 'live', observedMode: 'solo', members: 1, folder: '/code/octo', busy: false, current: false, ...over,
@@ -45,4 +45,27 @@ it('says how long ago in one unit', () => {
   expect(ago(3 * 60 * min)).toBe('3h ago');
   expect(ago(26 * 60 * min)).toBe('1d ago');
   expect(ago(-5)).toBe('just now');
+});
+
+describe('repositories across sessions', () => {
+  const repo = (key: string, name: string, over: Partial<Repo> = {}): Repo => ({ key, name, root: `/w/${key}`, worktree: false, ...over });
+  const row = (id: string, r?: Repo) => ({ id, folder: '/w', ...(r ? { repo: r } : {}) });
+
+  it('lists each repository once, worktrees together, by name', () => {
+    const live = [row('1', repo('K2', 'web')), row('2', repo('K1', 'api', { worktree: true, root: '/w/api-wt' })), row('3')];
+    const past = [row('4', repo('K1', 'api')), row('5', repo('K3', 'docs'))];
+    expect(reposAcross(live as never, past as never).map((r) => r.key)).toEqual(['K1', 'K3', 'K2']);
+  });
+
+  it('keeps two repositories that share a name apart', () => {
+    const rows = [row('1', repo('K1', 'app')), row('2', repo('K2', 'app'))];
+    expect(reposAcross(rows as never, []).map((r) => r.key)).toEqual(['K1', 'K2']);
+  });
+
+  it('matches every row for no repository, else only its own, and never a session outside git', () => {
+    expect(matchesRepo(row('1'), '')).toBe(true);
+    expect(matchesRepo(row('1', repo('K1', 'api')), 'K1')).toBe(true);
+    expect(matchesRepo(row('1', repo('K1', 'api')), 'K2')).toBe(false);
+    expect(matchesRepo(row('1'), 'K1')).toBe(false);
+  });
 });
