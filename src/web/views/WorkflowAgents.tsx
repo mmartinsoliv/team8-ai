@@ -1,5 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import type { WorkflowAgent, WorkflowAgentState } from '../../shared/domain';
+import { AgentWhere } from '../components/AgentWhere';
+import { AgentWork } from '../components/AgentWork';
 import { formatElapsed, formatTokens } from '../format';
 import { GLYPH, GLYPH_COLOR } from './WorkflowRun';
 
@@ -35,6 +37,8 @@ const FOOTER: CSSProperties = {
 
 const ID_W = '150px';
 const PHASE_W = '92px';
+const WORK_W = '200px';
+const WHERE_W = '150px';
 const MODEL_W = '128px';
 const STATE_W = '104px';
 const ISO_W = '76px';
@@ -57,6 +61,8 @@ export function WorkflowAgents({ agents }: { agents: WorkflowAgent[] }) {
         <span style={{ width: ID_W, flex: 'none', ...HEAD_CLIP }}>AGENT</span>
         <span style={{ width: PHASE_W, flex: 'none', ...HEAD_CLIP }}>PHASE</span>
         <span style={{ flex: 1, minWidth: 0, ...HEAD_CLIP }}>PROMPT</span>
+        <span style={{ width: WORK_W, flex: 'none', ...HEAD_CLIP }}>WORK</span>
+        <span style={{ width: WHERE_W, flex: 'none', ...HEAD_CLIP }}>WHERE</span>
         <span style={{ width: MODEL_W, flex: 'none', ...HEAD_CLIP }}>MODEL</span>
         <span style={{ width: ISO_W, flex: 'none', ...HEAD_CLIP }}>ISOLATION</span>
         <span style={{ width: STATE_W, flex: 'none', ...HEAD_CLIP }}>STATE</span>
@@ -106,6 +112,12 @@ export function WorkflowAgents({ agents }: { agents: WorkflowAgent[] }) {
               title={agent.prompt}
             >
               {agent.prompt ?? '—'}
+            </span>
+            <span data-testid="wf-agent-work" style={{ width: WORK_W, flex: 'none', minWidth: 0, display: 'flex' }}>
+              {agent.work ? <AgentWork work={agent.work} /> : <span style={{ color: 'var(--color-neutral-700)' }}>—</span>}
+            </span>
+            <span data-testid="wf-agent-where" style={{ width: WHERE_W, flex: 'none', minWidth: 0, display: 'flex' }}>
+              {agent.where ? <AgentWhere where={agent.where} /> : <span style={{ color: 'var(--color-neutral-700)' }}>—</span>}
             </span>
             <span data-testid="wf-agent-model" style={{ width: MODEL_W, flex: 'none', color: 'var(--color-neutral-600)' }}>
               {agent.model ?? '—'}

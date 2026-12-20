@@ -71,6 +71,20 @@ describe('Overview', () => {
     draw();
     expect(screen.getAllByTestId('overview-row')).toHaveLength(agents.length);
   });
+
+  it('draws what an agent works on and where, and nothing for one that reports neither', () => {
+    const [first, ...rest] = agents;
+    const withBoth = {
+      ...first,
+      work: { text: 'Write the parser', source: 'task' as const, tool: 'Edit parser.ts' },
+      where: { folder: '/r/api', repo: { key: 'api', name: 'api', root: '/r/api', branch: 'main', worktree: false }, source: 'edited' as const, also: [] },
+    };
+    draw({ agents: [withBoth, ...rest] });
+    expect(screen.getByTestId('agent-work-text').textContent).toBe('Write the parser');
+    expect(screen.getByTestId('agent-where-repo').textContent).toBe('api:main');
+    expect(screen.queryAllByTestId('agent-work')).toHaveLength(1);
+    expect(screen.queryAllByTestId('agent-where')).toHaveLength(1);
+  });
 });
 
 describe('the brief panel', () => {

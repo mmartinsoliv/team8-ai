@@ -2,6 +2,8 @@ import type { CSSProperties } from 'react';
 import type { Subagent } from '../../shared/domain';
 import { resolveModel } from '../../shared/catalog';
 import { subagentSpendUsd } from './usage-team';
+import { AgentWhere } from '../components/AgentWhere';
+import { AgentWork } from '../components/AgentWork';
 import { contextBar, formatCost, formatElapsed, formatTokens } from '../format';
 
 export const TYPE_BADGE: CSSProperties = {
@@ -318,6 +320,8 @@ export function Trace({ agent, model, subagents, now, selected, onSelect }: Trac
                 >
                   {subagent.name ?? subagent.description ?? subagent.toolUseId}
                 </span>
+                <AgentWork work={subagent.work} />
+                <AgentWhere where={subagent.where} />
                 {subagent.agentType && <span style={TYPE_BADGE}>{subagent.agentType}</span>}
                 {subagent.model && (
                   <span style={{ color: 'var(--color-neutral-600)', fontSize: '10px', flex: 'none' }}>
