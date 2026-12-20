@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { parseSessionKey } from '../../shared/harness';
-import type { Harness } from './contract';
+import type { Harness, Look, SessionTarget } from './contract';
 import { fakeHarness, fakeRecord, harnessContract, liveRow, pastRow } from './contract.testkit';
 import { createRegistry } from './registry';
 
@@ -27,7 +27,7 @@ harnessContract('the fake adapter', async () => {
 
 const claudeLike = (over: Partial<Harness> = {}): Harness => {
   const base = fakeHarness([liveRow({ id: 'a', harness: 'claude' })], [pastRow({ id: 'old', harness: 'claude', endedAt: 5 })]);
-  return { ...base, info: { ...base.info, id: 'claude', label: 'claude' }, ...over };
+  return { ...base, info: { ...base.info, id: 'claude', label: 'claude', capabilities: { ...base.info.capabilities } }, ...over };
 };
 const broken = () => Promise.reject(new Error('unreadable'));
 
@@ -76,4 +76,50 @@ it('flags the row on screen now, even on the rows it kept from before a switch',
   expect(await currentOf('b')).toEqual(['b']);
   expect(await currentOf('crew')).toEqual(['b']);
   expect(await currentOf('')).toEqual([]);
+});
+
+const target = (key: string): SessionTarget => ({ key, team: key, session: 'lead', about: 'lead', members: 2, known: true });
+const lookWith = (over: Partial<Look>): Look => ({ ...fakeHarness().look(), ...over });
+
+it('finds the adapter a session key names, and none for a harness it has no adapter for', () => {
+  const claude = claudeLike();
+  const codex = fakeHarness();
+  const registry = createRegistry([claude, codex]);
+  expect(registry.find('a')).toBe(claude);
+  expect(registry.find('codex__a')).toBe(codex);
+  expect(registry.find('cursor__a')).toBeUndefined();
+});
+
+it('gives the look behind each listing, and none for an adapter that failed', async () => {
+  const codex = fakeHarness([liveRow()]);
+  const { looks } = await createRegistry([claudeLike({ listLive: broken }), codex]).listLive('');
+  expect([...looks.keys()]).toEqual(['codex']);
+  expect(looks.get('codex')).toBe(codex.look());
+});
+
+it('starts on the first adapter with something to show, and asks only its own about a session', async () => {
+  const codex = fakeHarness([liveRow()]);
+  const registry = createRegistry([claudeLike({ initial: async ({ session }) => (session ? target('wrong') : undefined) }), codex]);
+  expect(await registry.initial({ session: 'codex__live' })).toMatchObject({ key: 'codex__live', known: true });
+  expect(await registry.initial({})).toBeUndefined();
+  const both = createRegistry([claudeLike({ initial: async () => target('mine') }), { ...codex, initial: async () => target('late') }]);
+  expect((await both.initial({}))?.key).toBe('mine');
+});
+
+it('opens a team by name from whichever adapter has it, or gives the first reason', async () => {
+  const teams = { ...fakeHarness().info.capabilities, teams: true };
+  const claude = claudeLike({ look: () => lookWith({ resolveTeam: async () => ({ missing: 'config unreadable' }) }) });
+  claude.info.capabilities.teams = true;
+  const other = { ...fakeHarness(), info: { ...fakeHarness().info, capabilities: teams }, look: () => lookWith({ resolveTeam: async (n) => ({ target: target(n) }) }) };
+  expect(await createRegistry([claude, other]).resolveTeam('t')).toEqual({ target: target('t') });
+  expect(await createRegistry([claude, fakeHarness()]).resolveTeam('t')).toEqual({ missing: 'config unreadable' });
+  expect(await createRegistry([fakeHarness()]).resolveTeam('t')).toEqual({ missing: 'no team t' });
+});
+
+it('picks for auto in adapter order, and stays put while an earlier adapter cannot be read', async () => {
+  const registry = createRegistry([claudeLike(), fakeHarness()]);
+  const none = lookWith({ preferred: async () => undefined });
+  const some = lookWith({ preferred: async () => target('theirs') });
+  expect((await registry.preferred(new Map([['claude', none], ['codex', some]]), ''))?.key).toBe('theirs');
+  expect(await registry.preferred(new Map([['codex', some]]), '')).toBeUndefined();
 });
