@@ -3,7 +3,7 @@
 spec: docs/team8-ai/specs/2026-12-20-agent-work-and-repo-design.md
 plan: docs/team8-ai/plans/2026-12-20-agent-work-and-repo.md
 branch: harness-where
-pr: <url, at close>
+pr: https://github.com/mmartinsoliv/team8-ai/pull/15
 
 ## Brainstorm
 - path: architectural
