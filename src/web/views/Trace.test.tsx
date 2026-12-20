@@ -62,6 +62,20 @@ describe('Trace lanes', () => {
     expect(screen.queryAllByTestId('agent-where')).toHaveLength(1);
   });
 
+  it('does not repeat the name as work, and marks a folder outside git', () => {
+    renderTrace({
+      subagents: [
+        subagent({
+          name: 'look around',
+          work: { text: 'look around', source: 'dispatched' },
+          where: { folder: '/tmp/scratch/play', source: 'reported', also: [] },
+        }),
+      ],
+    });
+    expect(screen.queryByTestId('agent-work')).toBeNull();
+    expect(screen.getByTestId('agent-where-folder')).toBeTruthy();
+  });
+
   it('indents a nested lane 24px per depth level and steps its bar height and opacity down', () => {
     renderTrace({
       subagents: [

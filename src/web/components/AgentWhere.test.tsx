@@ -50,3 +50,17 @@ it('draws nothing for an agent with no where', () => {
   const { container } = render(<AgentWhere where={undefined} />);
   expect(container.firstChild).toBeNull();
 });
+
+it('marks a bare folder as a folder, and a repository as none', () => {
+  const { unmount } = render(<AgentWhere where={{ folder: '/tmp/scratch/play', source: 'reported', also: [] }} />);
+  expect(screen.getByTestId('agent-where-folder').getAttribute('title')).toMatch(/folder/);
+  unmount();
+  render(<AgentWhere where={where()} />);
+  expect(screen.queryByTestId('agent-where-folder')).toBeNull();
+});
+
+it('lets the repository wrap instead of cutting it when asked to', () => {
+  render(<AgentWhere where={where()} wrap />);
+  expect(screen.getByTestId('agent-where-repo').style.whiteSpace).toBe('normal');
+  expect(screen.getByTestId('agent-where-repo').style.textOverflow).toBe('clip');
+});

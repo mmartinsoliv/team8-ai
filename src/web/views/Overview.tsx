@@ -319,8 +319,8 @@ function AgentRow({
           </span>
           {(agent.work || agent.where) && (
             <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              <AgentWork work={agent.work} />
-              <AgentWhere where={agent.where} />
+              <AgentWork work={agent.work} lines={2} />
+              <AgentWhere where={agent.where} wrap />
             </div>
           )}
         </div>

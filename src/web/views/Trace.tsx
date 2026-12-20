@@ -320,7 +320,7 @@ export function Trace({ agent, model, subagents, now, selected, onSelect }: Trac
                 >
                   {subagent.name ?? subagent.description ?? subagent.toolUseId}
                 </span>
-                <AgentWork work={subagent.work} />
+                <AgentWork work={subagent.work} unless={[subagent.name, subagent.description]} />
                 <AgentWhere where={subagent.where} />
                 {subagent.agentType && <span style={TYPE_BADGE}>{subagent.agentType}</span>}
                 {subagent.model && (

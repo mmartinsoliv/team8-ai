@@ -32,3 +32,17 @@ it('draws nothing for an agent with no work', () => {
   const { container } = render(<AgentWork work={undefined} />);
   expect(container.firstChild).toBeNull();
 });
+
+it('leaves the text out when the row already shows it, and keeps the tool', () => {
+  const { rerender } = render(<AgentWork work={{ text: 'look around', source: 'dispatched' }} unless={['other', 'look around']} />);
+  expect(screen.queryByTestId('agent-work')).toBeNull();
+  rerender(<AgentWork work={{ text: 'look around', source: 'dispatched', tool: 'Grep x' }} unless={['look around']} />);
+  expect(screen.queryByTestId('agent-work-text')).toBeNull();
+  expect(screen.getByTestId('agent-work-tool').textContent).toBe('Grep x');
+});
+
+it('clamps to the lines asked for and carries the full text on hover', () => {
+  render(<AgentWork work={{ text: 'Write the parser', source: 'task' }} lines={2} />);
+  expect(screen.getByTestId('agent-work').getAttribute('title')).toContain('Write the parser');
+  expect(screen.getByTestId('agent-work-text').style.getPropertyValue('-webkit-line-clamp')).toBe('2');
+});
