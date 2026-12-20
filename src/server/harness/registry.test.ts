@@ -143,11 +143,12 @@ describe('the repository on a session', () => {
     expect(past.find((r) => r.id === 'codex__loose')).not.toHaveProperty('repo');
   });
 
-  it('costs a row its repository, and nothing more, when the lookup fails', async () => {
-    const broken = { of: async () => { throw new Error('unreadable'); } };
-    const { rows } = await createRegistry([codex()], broken).listLive('');
+  it('costs a row its repository, and nothing more, when its lookup fails', async () => {
+    const half = { of: async (folder: string) => { if (folder === '/tmp/x') throw new Error('unreadable'); return repos.of(folder); } };
+    const { rows } = await createRegistry([codex()], half).listLive('');
     expect(rows.map((r) => r.id).sort()).toEqual(['codex__in', 'codex__out']);
-    expect(rows.every((r) => r.repo === undefined)).toBe(true);
+    expect(rows.find((r) => r.id === 'codex__in')?.repo).toEqual(api);
+    expect(rows.find((r) => r.id === 'codex__out')?.repo).toBeUndefined();
   });
 
   it('keeps it on the rows it holds when a listing fails', async () => {
