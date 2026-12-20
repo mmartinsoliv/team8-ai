@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentNameFrom } from './ingest/hooks';
 import { agentOfTranscript, TAIL_POLL_MS } from './harness/claude/files';
-import { FOLLOW_INTERVAL_MS, IDLE_EXIT_TICKS } from './index';
+import { FOLLOW_INTERVAL_MS, IDLE_EXIT_TICKS, folderOfShown } from './index';
 import { FAKE_AGENT, fakeRecord } from './harness/fake.testkit';
 import type { SessionRow, TeamState } from '../shared/domain';
 import type { Sidecar } from '../shared/roster';
@@ -1112,7 +1112,7 @@ describe('which team a console boots onto', () => {
     const repo = path.join(dir, 'work', 'api');
     await fs.mkdir(path.join(repo, '.git'), { recursive: true });
     await fs.writeFile(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/feat\n');
-    await fs.writeFile(path.join(repo, '.git', 'config'), `[remote "origin"]\n\turl = https://user:${secret}@github.com/acme/api.git\n`);
+    await fs.writeFile(path.join(repo, '.git', 'config'), `[remote "origin"]\n\turl = https://user:${secret}@github.com/acme/backend.git\n`);
     await liveSession(dir, SOLO_SESSION, repo);
     await fs.writeFile(
       path.join(dir, 'projects', SLUG, `${SOLO_SESSION}.jsonl`),
@@ -1120,10 +1120,10 @@ describe('which team a console boots onto', () => {
     );
     const url = await boot(dir, ['--session', SOLO_SESSION], null);
 
-    expect((await sessionsOf(url))[0].repo).toMatchObject({ name: 'api', branch: 'feat', worktree: false });
+    expect((await sessionsOf(url))[0].repo).toMatchObject({ name: 'backend', branch: 'feat', worktree: false });
     await vi.waitFor(async () => {
       const state = await snapshot(url);
-      expect(state.agents[0]?.where).toMatchObject({ source: 'inherited', repo: { name: 'api', branch: 'feat' } });
+      expect(state.agents[0]?.where).toMatchObject({ source: 'inherited', repo: { name: 'backend', branch: 'feat' } });
       expect(JSON.stringify(state)).not.toContain(secret);
     }, { timeout: 10_000 });
   }, 20_000);
@@ -1810,4 +1810,18 @@ describe('which team a console boots onto', () => {
     expect((await postHook(url, { hook_event_name: 'SessionEnd', session_id: SOLO_SESSION })).status).toBe(200);
     expect(await exited).toBe('still running');
   }, FOLLOW_INTERVAL_MS * (IDLE_EXIT_TICKS + 5));
+});
+
+describe('the folder an inherited agent works in', () => {
+  const row = (id: string, folder: string, team?: string) => ({ id, harness: 'claude', folder, ...(team ? { team } : {}) }) as SessionRow;
+
+  it('is the shown session\'s, not a teammate row of the same team that comes first', () => {
+    const rows = [row('mate', '/elsewhere', 'T'), row('lead', '/lead-folder', 'T')];
+    expect(folderOfShown(rows, 'lead', '', 'T')).toBe('/lead-folder');
+  });
+
+  it('falls back to the row on screen when the shown id has no row, and to nothing when none is', () => {
+    expect(folderOfShown([row('driver', '/d', 'T')], 'lead', '', 'T')).toBe('/d');
+    expect(folderOfShown([row('other', '/o')], 'lead', '', 'T')).toBeUndefined();
+  });
 });

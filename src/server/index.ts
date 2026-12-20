@@ -32,6 +32,15 @@ export const DEFAULT_PORT = 4823;
  * it, and it costs one readdir over ~/.claude/teams.
  */
 export const FOLLOW_INTERVAL_MS = 3000;
+
+/**
+ * The folder of the session the frame is about: the row of the session shown,
+ * else the row flagged current (a team's row is named by the session driving
+ * it, which can differ from its configured lead). Never a teammate's row.
+ */
+export function folderOfShown(rows: SessionRow[], shown: string, session: string, team: string): string | undefined {
+  return (rows.find((r) => r.id === shown) ?? markCurrent(rows, session, team).find((r) => r.current))?.folder;
+}
 /** How long a read-only secondary stream outlives its last tab, so a reload does not rebuild its feed. */
 export const SECONDARY_IDLE_MS = 30_000;
 /**
@@ -293,7 +302,7 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
   const publish = (): TeamState => {
     const events = store.replay();
     // The agents with no folder of their own inherit the one of the session on screen.
-    const sessionFolder = liveRows ? markCurrent(liveRows, currentSession, currentTeam).find((r) => r.current)?.folder : undefined;
+    const sessionFolder = liveRows ? folderOfShown(liveRows, (currentTeam ? leadSessionId : currentSession) ?? '', currentSession, currentTeam) : undefined;
     const where = { repoOf: (folder: string) => repos.peek(folder), sessionFolder };
     const team = project(events, cli.readOnly, Date.now(), where);
     const workflows = foldWorkflows(events, where);
@@ -338,6 +347,8 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
 
   const hub = createStream(publish);
   // A lookup that lands changes what the frame says about where agents work.
+  // A lookup that lands changes the frame. It republishes when an agent's folder (not the session's)
+  // resolves late. No test pins this line: stream coalescing and warm caches hide it, so do not delete it as dead.
   repos.onResolved(() => hub.publish());
 
   // Every append is a state change, so the store is the single publish point;
