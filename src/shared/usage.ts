@@ -82,6 +82,16 @@ export function hasUnpriced(records: UsageRecord[]): boolean {
   return records.some((r) => !isPriced(r.model));
 }
 
+/**
+ * True when a total over these records leaves real work out: some unpriced
+ * record carries tokens, and so does some priced one. A record without tokens
+ * (Claude Code's `<synthetic>` ones) counts on neither side.
+ */
+export function isPartialTotal(records: UsageRecord[]): boolean {
+  const carries = (r: UsageRecord) => tokensOf([r]) > 0;
+  return records.some((r) => !isPriced(r.model) && carries(r)) && records.some((r) => isPriced(r.model) && carries(r));
+}
+
 function promptTokensOf(usage: Usage): number {
   return usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
 }

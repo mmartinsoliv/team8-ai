@@ -15,7 +15,7 @@ import { logError, logInfo } from './log';
 import {
   dedupeUsage,
   tokensOf,
-  hasUnpriced,
+  isPartialTotal,
   totalCost,
   usageRecordsOf,
 } from '../shared/usage';
@@ -275,7 +275,7 @@ function usageFrom(rows: StoredEvent[]): Snapshot {
   // but the log is a text file an operator can hand-edit.
   for (const e of rows) for (const r of recordsOf(e.payload)) if (r != null) recs.push(r);
   const usage = dedupeUsage(usageRecordsOf(recs));
-  const partial = hasUnpriced(usage) && usage.some((r) => !hasUnpriced([r]) && r.usage.input_tokens + r.usage.output_tokens > 0);
+  const partial = isPartialTotal(usage);
   return { costUsd: totalCost(usage), tokens: tokensOf(usage), split: splitTok(usage), ...(partial ? { partial: true as const } : {}) };
 }
 

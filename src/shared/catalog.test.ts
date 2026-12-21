@@ -174,4 +174,10 @@ describe('isPriced', () => {
     expect(isPriced('gpt-5.4-mini')).toBe(false);
     expect(isPriced('cursor-unknown')).toBe(false);
   });
+
+  it('prices a Claude id behind a provider prefix', () => {
+    expect(isPriced('us.anthropic.claude-sonnet-5-5-20260101-v1:0')).toBe(true);
+    expect(isPriced('anthropic/claude-opus-5-5')).toBe(true);
+    expect(isPriced('notclaude-1')).toBe(false);
+  });
 });

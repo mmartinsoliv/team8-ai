@@ -29,6 +29,7 @@ import { splitTok, type TokenSplit } from '../shared/cost';
 import {
   contextOccupancy,
   dedupeUsage,
+  isPartialTotal,
   tokensOf,
   totalCost,
   usageRecordsOf,
@@ -585,6 +586,8 @@ export function project(
     (c) => c.expiresAt === undefined || c.expiresAt > Date.now(),
   );
   let totalTokens = 0;
+  // Some agent's spend leaves out tokens from a model with no price.
+  let costPartial = false;
 
   // Liveness comes ONLY from config.json membership. The sidecars survive a
   // teammate's exit on purpose (§2.2), so an agent present there but no longer
@@ -632,6 +635,7 @@ export function project(
     const carried = usageTotals.get(id.name);
     const usage = carried ? [] : dedupeUsage(usageRecordsOf(recs));
     totalTokens += carried ? carried.tokens : tokensOf(usage);
+    if (carried ? carried.partial : isPartialTotal(usage)) costPartial = true;
 
     // Only the last PROJECTED_TRANSCRIPT_LINES survive the slice below, so walk
     // backwards and stop once there are enough: an agent with 9,000 records
@@ -812,7 +816,7 @@ export function project(
     startedAt: config?.createdAt ?? agents.find((a) => a.isLead)?.startedAt ?? 0,
     totalTokens: totalTokens + taskCallTokens,
     totalCostUsd: agents.reduce((sum, a) => sum + a.costUsd, 0) + taskCallCostUsd,
-    ...([...usageTotals.values()].some((t) => t.partial) ? { costPartial: true as const } : {}),
+    ...(costPartial ? { costPartial: true as const } : {}),
     rateLimits,
     agents,
     tasks,
