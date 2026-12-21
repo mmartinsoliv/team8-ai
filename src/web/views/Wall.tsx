@@ -144,7 +144,7 @@ const Column = memo(function Column({
   // Display only: focus, drag, mail and every route below still carry the real
   // name, which is the join key across the frame, the URL and the API.
   const display = useCast().asChar(agent.name).display;
-  const { messaging } = useCapabilities();
+  const { messaging, cost } = useCapabilities();
 
   const shadows: string[] = [];
   if (isLeadColumn) shadows.push('1px 0 0 var(--color-neutral-800)', '8px 0 18px rgba(0,0,0,.5)');
@@ -304,12 +304,14 @@ const Column = memo(function Column({
               {ctxLabel(agent.contextTokens, agent.contextLimit)}
             </span>
             <span style={{ flex: 1 }} />
-            <span
-              data-testid="wall-cost"
-              style={{ color: 'var(--color-neutral-600)', fontSize: '10.5px' }}
-            >
-              {costLabel(agent.costUsd)}
-            </span>
+            {cost && (
+              <span
+                data-testid="wall-cost"
+                style={{ color: 'var(--color-neutral-600)', fontSize: '10.5px' }}
+              >
+                {costLabel(agent.costUsd)}
+              </span>
+            )}
           </div>
 
           {/*

@@ -4,6 +4,7 @@ import { resolveModel } from '../../shared/catalog';
 import { subagentSpendUsd } from './usage-team';
 import { AgentWhere } from '../components/AgentWhere';
 import { AgentWork } from '../components/AgentWork';
+import { useCapabilities } from '../state/useCapabilities';
 import { contextBar, formatCost, formatElapsed, formatTokens } from '../format';
 
 export const TYPE_BADGE: CSSProperties = {
@@ -122,6 +123,7 @@ export function axisTicks(span: number): { at: number; label: string }[] {
  * flattened list the lanes render from, so they cannot read differently.
  */
 export function Trace({ agent, model, subagents, now, selected, onSelect }: TraceProps) {
+  const { cost } = useCapabilities();
   const flat = flatten(subagents);
   const maxDepth = flat.reduce((m, r) => Math.max(m, r.depth), 0);
   const tokensIn = flat.reduce((n, r) => n + (r.subagent.tokens ?? 0), 0);
@@ -163,11 +165,13 @@ export function Trace({ agent, model, subagents, now, selected, onSelect }: Trac
           value={formatTokens(shownToParent)}
           color="var(--color-accent-300)"
         />
-        <Stat
-          testid="trace-spend"
-          label={flat.every((r) => r.subagent.costUsd !== undefined) ? 'SPEND' : 'SPEND · DERIVED'}
-          value={formatCost(spend)}
-        />
+        {cost && (
+          <Stat
+            testid="trace-spend"
+            label={flat.every((r) => r.subagent.costUsd !== undefined) ? 'SPEND' : 'SPEND · DERIVED'}
+            value={formatCost(spend)}
+          />
+        )}
         <span style={{ flex: 1 }} />
         {ratio !== null && (
           <span
