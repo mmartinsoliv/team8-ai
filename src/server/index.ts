@@ -744,6 +744,7 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
     leadSessionId: () => leadSessionId,
     hooks: createHookHandlers({
       store: live,
+      translatorFor: (harness) => registry.translatorFor(harness),
       permits,
       readOnly: cli.readOnly,
       leadSessionId: () => leadSessionId,

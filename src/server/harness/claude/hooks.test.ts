@@ -43,6 +43,17 @@ describe('translating a Claude Code hook', () => {
     });
   });
 
+  it('takes an empty agent_id for the lead, and so not scoped', () => {
+    expect(event({ hook_event_name: 'SessionEnd', session_id: 's1', agent_id: '' })).toMatchObject({
+      agent: 'team-lead', scoped: false,
+    });
+  });
+
+  it('wires the ask-context reader, which answers nothing for a missing file', async () => {
+    expect(claudeHooks.askContext).toBeTypeOf('function');
+    expect(await claudeHooks.askContext?.('/nonexistent/team8-ai-test.jsonl')).toBeUndefined();
+  });
+
   it.each([
     ['PostToolUse', 'tool-done'],
     ['SessionEnd', 'session-end'],

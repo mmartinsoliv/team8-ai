@@ -7,6 +7,7 @@ import { openStore, type Store } from './store';
 import { createPermits, type Permits } from './control/permits';
 import { createOutbox } from './control/outbox';
 import { createHookHandlers } from './ingest/hooks';
+import { claudeOnly } from './ingest/hooks.testkit';
 import { createStream, type StreamHub } from './stream';
 import {
   createHttpServer,
@@ -50,7 +51,7 @@ async function boot(): Promise<{ server: Server; url: string }> {
   const server = createHttpServer({
     permits,
     outbox: createOutbox(),
-    hooks: createHookHandlers({ store, permits }),
+    hooks: createHookHandlers({ store, permits, translatorFor: claudeOnly }),
     stream: hub,
     state: () => state,
     readOnly: false,

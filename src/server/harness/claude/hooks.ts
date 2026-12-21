@@ -1,3 +1,4 @@
+import { readAskContext } from './ask-context';
 import type { HookEvent, HookInput, HookKind, HookReply, HookRoute, HookTranslator, SubstatusRow } from '../hooks';
 
 type Bag = Record<string, unknown>;
@@ -57,7 +58,7 @@ function translateHook(b: Bag, leadName: string): HookEvent {
     kind: KINDS[name] ?? 'other',
     name,
     agent: agentNameFrom(b.agent_id, leadName),
-    scoped: str(b.agent_id) !== undefined,
+    scoped: !!str(b.agent_id),
     session: str(b.session_id),
     tool: str(b.tool_name),
     input: b.tool_input,
@@ -123,4 +124,6 @@ export const claudeHooks: HookTranslator = {
       },
     };
   },
+
+  askContext: (transcript) => readAskContext(transcript),
 };

@@ -235,8 +235,10 @@ export function harnessContract(name: string, open: () => Promise<HarnessWorld>)
     it('drops a payload that shows it belongs to another harness, and survives junk', () =>
       inWorld(async (w) => {
         expect(w.harness.hooks.translate('hook', w.hookSamples.foreign, 'lead')).toBeUndefined();
-        for (const junk of [null, undefined, 5, 'x', [], {}]) {
-          expect(() => w.harness.hooks.translate('hook', junk, 'lead')).not.toThrow();
+        for (const route of ['hook', 'statusline', 'substatus'] as const) {
+          for (const junk of [null, undefined, 5, 'x', [], {}]) {
+            expect(() => w.harness.hooks.translate(route, junk, 'lead')).not.toThrow();
+          }
         }
       }));
   });

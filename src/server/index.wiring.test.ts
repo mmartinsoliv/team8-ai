@@ -4,7 +4,7 @@ import { constants, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { agentNameFrom } from './ingest/hooks';
+import { agentNameFrom } from './harness/claude/hooks';
 import { agentOfTranscript, TAIL_POLL_MS } from './harness/claude/files';
 import { FOLLOW_INTERVAL_MS, IDLE_EXIT_TICKS, folderOfShown } from './index';
 import { FAKE_AGENT, fakeRecord } from './harness/fake.testkit';
@@ -374,6 +374,28 @@ describe('push -> pull wiring', () => {
     },
     20_000,
   );
+
+  it('stores a Claude-shaped hook that names no harness or harness=claude, and drops one for a harness nobody registered', async () => {
+    home = await layout();
+    const url = await boot(home);
+    const log = path.join(home, 'team8-ai', 'logs', `${TEAM}.jsonl`);
+    const stored = async (text: string) =>
+      (await fs.readFile(log, 'utf8')).split('\n').filter((l) => l.includes('"kind":"hook"') && l.includes(text)).length;
+    const send = (query: string, prompt: string) =>
+      fetch(`${url}/hook${query}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt }),
+      });
+
+    for (const [query, prompt] of [['', 'prompt-none'], ['?harness=claude', 'prompt-claude'], ['?harness=cursor', 'prompt-cursor']]) {
+      const res = await send(query, prompt);
+      expect([res.status, await res.json()]).toEqual([200, {}]);
+    }
+    expect(await stored('prompt-none')).toBe(1);
+    expect(await stored('prompt-claude')).toBe(1);
+    expect(await stored('prompt-cursor')).toBe(0);
+  }, 20_000);
 
   it(
     'gives a second tab its own read-only stream, and hands it the console once the console moves there',

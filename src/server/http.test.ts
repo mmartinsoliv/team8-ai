@@ -6,7 +6,8 @@ import type { Server } from 'node:http';
 import { openStore, type Store } from './store';
 import { createPermits, type Permits } from './control/permits';
 import { createOutbox, type Outbox } from './control/outbox';
-import { createHookHandlers } from './ingest/hooks';
+import { createHookHandlers, type HookHandlers } from './ingest/hooks';
+import { claudeOnly } from './ingest/hooks.testkit';
 import { createStream, type StreamHub } from './stream';
 import { fileURLToPath } from 'node:url';
 import {
@@ -87,7 +88,7 @@ async function boot(readOnly: boolean, webDist?: string): Promise<{ server: Serv
     permits,
     outbox,
     leadSessionId: () => state.leadSessionId,
-    hooks: createHookHandlers({ store, permits }),
+    hooks: createHookHandlers({ store, permits, translatorFor: claudeOnly }),
     stream: hub,
     state: () => state,
     readOnly,
@@ -195,7 +196,7 @@ describe('GET /stream', () => {
     const server = createHttpServer({
       permits,
       outbox,
-      hooks: createHookHandlers({ store, permits }),
+      hooks: createHookHandlers({ store, permits, translatorFor: claudeOnly }),
       stream: main,
       state: () => emptyState(false),
       readOnly: false,
@@ -233,7 +234,7 @@ describe('GET /stream', () => {
     const server = createHttpServer({
       permits,
       outbox,
-      hooks: createHookHandlers({ store, permits }),
+      hooks: createHookHandlers({ store, permits, translatorFor: claudeOnly }),
       stream: failing,
       state: () => emptyState(false),
       readOnly: false,
@@ -245,6 +246,35 @@ describe('GET /stream', () => {
       expect(((await res.json()) as { message: string }).message).toBe('corrupt log row');
     } finally {
       failing.close();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+});
+
+describe('the harness a hook route names', () => {
+  it('passes ?harness= to every hook handler, and nothing when the URL names none', async () => {
+    const seen: [string, string | undefined][] = [];
+    const hooks: HookHandlers = {
+      hook: async (_body, _signal, harness) => (seen.push(['hook', harness]), { status: 200, body: {} }),
+      statusline: async (_body, harness) => (seen.push(['statusline', harness]), { status: 200, body: {} }),
+      substatus: async (_body, harness) => (seen.push(['substatus', harness]), { status: 200, body: {} }),
+    };
+    const stream = createStream(() => emptyState(false), 50);
+    const server = createHttpServer({ permits, outbox, hooks, stream, state: () => emptyState(false), readOnly: false });
+    const port = await listen(server, 0);
+    const url = `http://127.0.0.1:${port}`;
+    try {
+      for (const target of ['/hook?harness=codex', '/hook', '/statusline?harness=codex', '/substatus']) {
+        expect((await post(`${url}${target}`, { hook_event_name: 'UserPromptSubmit' })).status).toBe(200);
+      }
+      expect(seen).toEqual([
+        ['hook', 'codex'],
+        ['hook', undefined],
+        ['statusline', 'codex'],
+        ['substatus', undefined],
+      ]);
+    } finally {
+      stream.close();
       await new Promise<void>((r) => server.close(() => r()));
     }
   });

@@ -380,6 +380,9 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
 
         if (method === 'POST' && (route === '/hook' || route === '/statusline' || route === '/substatus')) {
           const body = await readBody(req);
+          // Which harness's hook this is; none named is Claude Code's, so
+          // hooks installed before the query value existed keep working.
+          const harness = url.searchParams.get('harness') ?? undefined;
           // A PermissionRequest can hold this response for ten minutes. If the
           // hook's curl dies first, the socket closes with nothing written, and
           // the hold it was waiting on has to go with it.
@@ -389,10 +392,10 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
           });
           const out =
             route === '/hook'
-              ? await deps.hooks.hook(body, gone.signal)
+              ? await deps.hooks.hook(body, gone.signal, harness)
               : route === '/statusline'
-                ? await deps.hooks.statusline(body)
-                : await deps.hooks.substatus(body);
+                ? await deps.hooks.statusline(body, harness)
+                : await deps.hooks.substatus(body, harness);
           deps.stream.publish();
           json(res, out.status, out.body);
           return;

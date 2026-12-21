@@ -4,7 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { openStore, type Store, type StoredEvent } from '../store';
 import type { HeldPermit, Permits } from '../control/permits';
-import { agentNameFrom, createHookHandlers, PROGRESS_STALL_MS, stalledTask, type HookHandlers } from './hooks';
+import { createHookHandlers, PROGRESS_STALL_MS, stalledTask, type HookHandlers } from './hooks';
+import { claudeOnly } from './hooks.testkit';
+import { fakeHooks } from '../harness/contract.testkit';
 import type { HookPayload, StatuslinePayload, SubstatusPayload, TaskPayload } from '../project';
 import type { NeedsYouItem } from '../../shared/domain';
 
@@ -57,7 +59,7 @@ beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hooks-'));
   store = openStore(path.join(dir, 'events.db'));
   permits = stubPermits();
-  handlers = createHookHandlers({ store, permits });
+  handlers = createHookHandlers({ store, permits, translatorFor: claudeOnly });
 });
 
 afterEach(async () => {
@@ -70,7 +72,7 @@ const of = (events: StoredEvent[], kind: string) => events.filter((e) => e.kind 
 describe('substatus scope rule: teammates only', () => {
   it('stores in_process_teammate rows and ignores every other subagent row', async () => {
     const store = openStore(path.join(dir, 'substatus.db'));
-    const handlers = createHookHandlers({ store, permits: stubPermits() });
+    const handlers = createHookHandlers({ store, permits: stubPermits(), translatorFor: claudeOnly });
 
     await handlers.substatus({
       session_id: '98b0b4a7-3206-455b-aaf6-a5a81ad1e283',
@@ -89,22 +91,6 @@ describe('substatus scope rule: teammates only', () => {
     expect(rows[0].agent).toBe('probe-alpha');
     expect((rows[0].payload as { tokenCount: number }).tokenCount).toBe(34469);
     store.close();
-  });
-});
-
-describe('agentNameFrom', () => {
-  it('strips the a-prefix and 16-hex suffix of a subagent id', () => {
-    expect(agentNameFrom('aprobe-alpha-84fd551b27de6433')).toBe('probe-alpha');
-    expect(agentNameFrom('aprobe-charlie-12ee4cb1ed35cf7c')).toBe('probe-charlie');
-  });
-
-  it('takes the bare name from an agentId', () => {
-    expect(agentNameFrom('probe-bravo@session-98b0b4a7')).toBe('probe-bravo');
-  });
-
-  it('falls back to the lead name', () => {
-    expect(agentNameFrom(undefined)).toBe('team-lead');
-    expect(agentNameFrom(null, 'lead')).toBe('lead');
   });
 });
 
@@ -226,7 +212,7 @@ describe('hook', () => {
   });
 
   it("withdraws the lead's holds when the lead's session ends, and not when another session does", async () => {
-    const handlers = createHookHandlers({ store, permits, leadSessionId: () => 'lead-sid' });
+    const handlers = createHookHandlers({ store, permits, translatorFor: claudeOnly, leadSessionId: () => 'lead-sid' });
     const held = handlers.hook({
       hook_event_name: 'PermissionRequest',
       tool_name: 'AskUserQuestion',
@@ -393,7 +379,7 @@ describe('hook', () => {
 describe("the band's TaskList poll", () => {
   it('appends nothing and touches nobody for a TaskList hook with no agent_id', async () => {
     const touched: string[] = [];
-    const h = createHookHandlers({ store, permits, onAgentActivity: (a) => touched.push(a) });
+    const h = createHookHandlers({ store, permits, translatorFor: claudeOnly, onAgentActivity: (a) => touched.push(a) });
 
     await h.hook({ hook_event_name: 'PreToolUse', tool_name: 'TaskList', session_id: 'lead-session-id' });
     await h.hook({ hook_event_name: 'PostToolUse', tool_name: 'TaskList', session_id: 'lead-session-id' });
@@ -404,7 +390,7 @@ describe("the band's TaskList poll", () => {
 
   it("keeps a teammate's own TaskList call", async () => {
     const touched: string[] = [];
-    const h = createHookHandlers({ store, permits, onAgentActivity: (a) => touched.push(a) });
+    const h = createHookHandlers({ store, permits, translatorFor: claudeOnly, onAgentActivity: (a) => touched.push(a) });
 
     await h.hook({ hook_event_name: 'PreToolUse', tool_name: 'TaskList', agent_id: 'probe-alpha@team', session_id: 'x' });
 
@@ -418,7 +404,7 @@ describe('--read-only', () => {
     // Holding in read-only was the worst case: the card renders with disabled
     // buttons, /api/permits 409s, nobody can resolve it, and the agent stalls
     // for the full 540s auto-deny.
-    const readOnly = createHookHandlers({ store, permits, readOnly: true });
+    const readOnly = createHookHandlers({ store, permits, translatorFor: claudeOnly, readOnly: true });
     const out = await readOnly.hook({
       hook_event_name: 'PermissionRequest',
       tool_name: 'Bash',
@@ -438,6 +424,7 @@ describe('hooks from a foreign session with no agent_id', () => {
     const withLead = createHookHandlers({
       store,
       permits,
+      translatorFor: claudeOnly,
       leadSessionId: () => 'lead-session-id',
       onAgentActivity: (a) => touched.push(a),
     });
@@ -454,7 +441,7 @@ describe('hooks from a foreign session with no agent_id', () => {
   });
 
   it('is appended as team-lead when the session matches the lead', async () => {
-    const withLead = createHookHandlers({ store, permits, leadSessionId: () => 'lead-session-id' });
+    const withLead = createHookHandlers({ store, permits, translatorFor: claudeOnly, leadSessionId: () => 'lead-session-id' });
 
     await withLead.hook({
       hook_event_name: 'PreToolUse',
@@ -468,7 +455,7 @@ describe('hooks from a foreign session with no agent_id', () => {
   });
 
   it('is still appended under the teammate name when the hook carries an agent_id', async () => {
-    const withLead = createHookHandlers({ store, permits, leadSessionId: () => 'lead-session-id' });
+    const withLead = createHookHandlers({ store, permits, translatorFor: claudeOnly, leadSessionId: () => 'lead-session-id' });
 
     await withLead.hook({
       hook_event_name: 'PreToolUse',
@@ -483,7 +470,7 @@ describe('hooks from a foreign session with no agent_id', () => {
   });
 
   it('is appended when the lead session is unknown', async () => {
-    const noLead = createHookHandlers({ store, permits });
+    const noLead = createHookHandlers({ store, permits, translatorFor: claudeOnly });
 
     await noLead.hook({
       hook_event_name: 'PreToolUse',
@@ -501,6 +488,7 @@ describe('hooks from a foreign session with no agent_id', () => {
     const withLead = createHookHandlers({
       store,
       permits,
+      translatorFor: claudeOnly,
       leadSessionId: () => 'lead-session-id',
       publish: () => published.push(1),
     });
@@ -536,7 +524,7 @@ describe('hooks from a foreign session with no agent_id', () => {
 
   it("leaves a foreign hold alone on the lead's own PostToolUse and prompt, and settles it on that session's once it is the lead", async () => {
     let lead = 'lead-session-id';
-    const withLead = createHookHandlers({ store, permits, leadSessionId: () => lead });
+    const withLead = createHookHandlers({ store, permits, translatorFor: claudeOnly, leadSessionId: () => lead });
     const ask = { hook_event_name: 'PermissionRequest', tool_name: 'AskUserQuestion', tool_input: { questions: [] }, timeout: 10000 };
     const pending = withLead.hook({ ...ask, session_id: 'some-other-session' });
 
@@ -554,6 +542,7 @@ describe('hooks from a foreign session with no agent_id', () => {
     const withLead = createHookHandlers({
       store,
       permits,
+      translatorFor: claudeOnly,
       leadSessionId: () => 'lead-session-id',
     });
 
@@ -572,6 +561,7 @@ describe('SessionEnd', () => {
       const withLead = createHookHandlers({
         store,
         permits,
+        translatorFor: claudeOnly,
         leadSessionId: () => 'lead-session-id',
         onSessionEnd: (sid) => ended.push(sid),
       });
@@ -659,7 +649,7 @@ describe('substatus', () => {
 describe('drain on agent activity', () => {
   it('drains that agent on every hook event', async () => {
     const drained: string[] = [];
-    const h = createHookHandlers({ store, permits, onAgentActivity: (a) => drained.push(a) });
+    const h = createHookHandlers({ store, permits, translatorFor: claudeOnly, onAgentActivity: (a) => drained.push(a) });
 
     await h.hook({ hook_event_name: 'PreToolUse', agent_id: 'aprobe-alpha-84fd551b27de6433' });
     await h.hook({ hook_event_name: 'PostToolUse', agent_id: 'aprobe-alpha-84fd551b27de6433' });
@@ -674,7 +664,7 @@ describe('drain on agent activity', () => {
     // for ten minutes; the transcript explaining why has to be on screen while
     // they decide, not after they have decided.
     const drained: string[] = [];
-    const h = createHookHandlers({ store, permits, onAgentActivity: (a) => drained.push(a) });
+    const h = createHookHandlers({ store, permits, translatorFor: claudeOnly, onAgentActivity: (a) => drained.push(a) });
     const pending = h.hook({
       hook_event_name: 'PermissionRequest',
       tool_name: 'Bash',
@@ -698,7 +688,7 @@ describe('drain on agent activity', () => {
 
   it('drains the lead on statusline and each teammate on substatus, and no other row type', async () => {
     const drained: string[] = [];
-    const h = createHookHandlers({ store, permits, onAgentActivity: (a) => drained.push(a) });
+    const h = createHookHandlers({ store, permits, translatorFor: claudeOnly, onAgentActivity: (a) => drained.push(a) });
 
     await h.statusline({ cost: { total_cost_usd: 1 } });
     await h.substatus({
@@ -721,6 +711,7 @@ describe('drain on agent activity', () => {
     const h = createHookHandlers({
       store,
       permits,
+      translatorFor: claudeOnly,
       onAgentActivity: () => {
         throw new Error('drain exploded');
       },
@@ -818,10 +809,62 @@ describe('progress reminder', () => {
       store.append('task', task('8', 'team-lead', 'in_progress', 0), 'team-lead');
       vi.setSystemTime(PROGRESS_STALL_MS);
       expect((await handlers.hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash' })).body).toEqual({});
-      const readOnly = createHookHandlers({ store, permits, readOnly: true });
+      const readOnly = createHookHandlers({ store, permits, translatorFor: claudeOnly, readOnly: true });
       expect((await readOnly.hook(post)).body).toEqual({});
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('which harness a hook belongs to', () => {
+  const both = (harness: string | undefined) => (harness === 'codex' ? fakeHooks : claudeOnly(harness));
+  const claudeBody = { hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'hi' };
+
+  it('takes a hook that names no harness for Claude Code', async () => {
+    const h = createHookHandlers({ store, permits, translatorFor: both });
+    await h.hook(claudeBody);
+    expect(of(store.replay(), 'hook')).toHaveLength(1);
+  });
+
+  it('takes harness=claude for Claude Code too', async () => {
+    const h = createHookHandlers({ store, permits, translatorFor: both });
+    await h.hook(claudeBody, undefined, 'claude');
+    expect(of(store.replay(), 'hook')).toHaveLength(1);
+  });
+
+  it('stores nothing, and answers 200 {}, for a harness nobody registered', async () => {
+    const h = createHookHandlers({ store, permits, translatorFor: both });
+    expect(await h.hook(claudeBody, undefined, 'cursor')).toEqual({ status: 200, body: {} });
+    expect(await h.statusline({ cost: { total_cost_usd: 1 } }, 'cursor')).toEqual({ status: 200, body: {} });
+    expect(await h.substatus({ tasks: [] }, 'cursor')).toEqual({ status: 200, body: {} });
+    expect(store.replay()).toEqual([]);
+  });
+
+  it('drops a payload that shows it belongs to another harness on the Claude route', async () => {
+    const h = createHookHandlers({ store, permits, translatorFor: both });
+    expect(await h.hook({ ...claudeBody, harness: 'cursor' }, undefined, 'claude')).toEqual({ status: 200, body: {} });
+    expect(await h.statusline({ harness: 'cursor', cost: { total_cost_usd: 1 } }, 'claude')).toEqual({ status: 200, body: {} });
+    expect(store.replay()).toEqual([]);
+  });
+
+  it('answers a held permission request in the words of the harness that asked', async () => {
+    const real = stubPermits();
+    const h = createHookHandlers({ store, permits: real, translatorFor: both });
+    const pending = h.hook({ event: 'ask', session: 's1', tool: 'Bash', input: { command: 'ls' } }, undefined, 'codex');
+    await vi.waitFor(() => expect(real.list()).toHaveLength(1));
+    real.resolve(real.list()[0].id, 'allow');
+    expect(await pending).toEqual({ status: 200, body: { verdict: 'allow' } });
+  });
+
+  it('never throws into the agent when a translator does', async () => {
+    const h = createHookHandlers({
+      store,
+      permits,
+      translatorFor: () => ({ translate: () => { throw new Error('boom'); }, answer: () => ({}) }),
+    });
+    expect(await h.hook(claudeBody)).toEqual({ status: 200, body: {} });
+    expect(await h.statusline({})).toEqual({ status: 200, body: {} });
+    expect(await h.substatus({})).toEqual({ status: 200, body: {} });
   });
 });
