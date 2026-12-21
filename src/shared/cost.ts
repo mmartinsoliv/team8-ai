@@ -1,5 +1,5 @@
 import catalogJson from './catalog.json';
-import { longPromptOf, longPromptPricing, pricingFor, resolveModel, type PricingTier } from './catalog';
+import { isPriced, longPromptOf, longPromptPricing, pricingFor, resolveModel, type PricingTier } from './catalog';
 import { dedupeUsage, type Usage, type UsageRecord } from './usage';
 
 /**
@@ -161,6 +161,7 @@ export function splitByModel(
 
 /** What a split costs at list price. The only place dollars are produced. */
 export function usdCost(model: string, split: TokenSplit): number {
+  if (!isPriced(model)) return 0;
   const card = resolveModel(model).pricing;
   const long = split.longPrompt;
   if (!long) return priceAt(card, split);

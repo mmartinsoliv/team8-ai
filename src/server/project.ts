@@ -88,6 +88,8 @@ export interface AgentUsageTotals {
   tokens: number;
   /** The four billed classes behind `costUsd` — what the usage view's per-agent ledger draws. */
   split: TokenSplit;
+  /** Some of these tokens are from a model with no price, so `costUsd` leaves them out. */
+  partial?: true;
 }
 export interface TranscriptPayload {
   agent: string;
@@ -810,6 +812,7 @@ export function project(
     startedAt: config?.createdAt ?? agents.find((a) => a.isLead)?.startedAt ?? 0,
     totalTokens: totalTokens + taskCallTokens,
     totalCostUsd: agents.reduce((sum, a) => sum + a.costUsd, 0) + taskCallCostUsd,
+    ...([...usageTotals.values()].some((t) => t.partial) ? { costPartial: true as const } : {}),
     rateLimits,
     agents,
     tasks,

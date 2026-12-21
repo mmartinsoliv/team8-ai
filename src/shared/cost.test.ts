@@ -358,3 +358,7 @@ describe('reconciliation with the spend the status bar ticks', () => {
     expect(usdCost('claude-haiku-5-5', splitTok(haiku))).toBeCloseTo(totalCost(haiku), 10);
   });
 });
+
+it('costs an unpriced model nothing at list price', () => {
+  expect(usdCost('composer-2.5', { in: 1_000_000, out: 1_000_000, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0 } as never)).toBe(0);
+});

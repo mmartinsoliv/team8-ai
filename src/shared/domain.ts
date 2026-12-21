@@ -418,6 +418,8 @@ export interface TeamState {
   startedAt: number;
   totalTokens: number;
   totalCostUsd: number;
+  /** Some work in `totalCostUsd` is from a model with no price: the total is a floor. */
+  costPartial?: true;
   rateLimits?: RateLimits;
   agents: Agent[];
   tasks: Task[];

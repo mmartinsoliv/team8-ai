@@ -6,6 +6,7 @@ import {
   contextOccupancy,
   costOf,
   dedupeUsage,
+  hasUnpriced,
   totalCost,
   tokensOf,
   usageRecordsOf,
@@ -249,5 +250,22 @@ describe('tokensOf', () => {
 
   it('is zero for no records', () => {
     expect(tokensOf([])).toBe(0);
+  });
+});
+
+describe('unpriced models', () => {
+  const rec = (model: string, id: string) => ({ messageId: id, model, usage: { input_tokens: 1_000_000, output_tokens: 0 } });
+
+  it('count their tokens and add no cost', () => {
+    const records = [rec('composer-2.5', 'a')];
+    expect(tokensOf(records)).toBe(1_000_000);
+    expect(totalCost(records)).toBe(0);
+    expect(hasUnpriced(records)).toBe(true);
+  });
+
+  it('leave the priced part of a total as it was', () => {
+    const priced = [rec('claude-sonnet-5-5', 'b')];
+    expect(totalCost([...priced, rec('gpt-5.4-mini', 'c')])).toBe(totalCost(priced));
+    expect(hasUnpriced(priced)).toBe(false);
   });
 });

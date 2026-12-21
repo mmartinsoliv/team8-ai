@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
 import type { WorkflowRun } from '../../shared/domain';
 import { CLAUDE_CAPABILITIES, type Capabilities } from '../../shared/harness';
 import { CapabilitiesContext } from '../state/useCapabilities';
 import { MINIMAL_CAPABILITIES, sampleTeamState } from '../test/state-fixture';
-import { Usage } from './Usage';
+import { Usage, type UsageProps } from './Usage';
 
 afterEach(cleanup);
 
@@ -83,4 +84,33 @@ it('names tokens as missing for a harness with spend but no tokens', () => {
   expect(screen.getByText('Token usage: not reported by this harness')).toBeTruthy();
   expect(screen.queryByText('Spend: not reported by this harness')).toBeNull();
   expect(screen.queryByTestId('usage-solo')).toBeNull();
+});
+
+function renderUsage(props: UsageProps, capabilities: Capabilities) {
+  render(
+    <CapabilitiesContext.Provider value={capabilities}>
+      <Usage {...props} />
+    </CapabilitiesContext.Provider>,
+  );
+}
+
+it('draws the tokens, the harness’s note and no spend when only cost is not reported', () => {
+  const caps = { ...MINIMAL_CAPABILITIES, tokenUsage: true, cost: false, usageNote: 'Tokens counted while the console was running' };
+  const base = sampleTeamState();
+  const state = {
+    ...base,
+    totalTokens: 48_000,
+    agents: [{ ...base.agents[0], name: 'team-lead', tokenSplit: { in: 47_354, out: 600, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 23_424 } }],
+  };
+  renderUsage({ mode: 'solo', state, now: 0, onOpenCall: () => {} }, caps);
+  expect(screen.getByTestId('usage-tokens-only')).toHaveTextContent('48.0k');
+  expect(screen.getByText('Tokens counted while the console was running')).toBeInTheDocument();
+  expect(screen.getByText('Spend: not reported by this harness')).toBeInTheDocument();
+  expect(screen.getByTestId('usage-tokens-only')).toHaveTextContent('team-lead');
+});
+
+it('says a total is partial when some of its models have no price', () => {
+  const state = { ...sampleTeamState(), costPartial: true as const };
+  renderUsage({ mode: 'solo', state, now: 0, onOpenCall: () => {} }, CLAUDE_CAPABILITIES);
+  expect(screen.getByText(/partial: some models have no price/i)).toBeInTheDocument();
 });

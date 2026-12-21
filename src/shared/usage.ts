@@ -1,4 +1,4 @@
-import { pricingFor, type PricingTier } from './catalog';
+import { isPriced, pricingFor, type PricingTier } from './catalog';
 import type { TranscriptRecord } from './transcript';
 
 export interface Usage {
@@ -71,9 +71,15 @@ export function costOf(usage: Usage, tier: PricingTier): number {
 export function totalCost(records: UsageRecord[]): number {
   let sum = 0;
   for (const record of dedupeUsage(records)) {
+    if (!isPriced(record.model)) continue;
     sum += costOf(record.usage, pricingFor(record.model, promptTokensOf(record.usage)));
   }
   return sum;
+}
+
+/** True when some record's model has no price, so a total over these records leaves it out. */
+export function hasUnpriced(records: UsageRecord[]): boolean {
+  return records.some((r) => !isPriced(r.model));
 }
 
 function promptTokensOf(usage: Usage): number {
