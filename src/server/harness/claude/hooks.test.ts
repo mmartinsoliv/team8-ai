@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { readAskContext } from './ask-context';
 import type { HookEvent } from '../hooks';
 import { agentNameFrom, claudeHooks, isForeign } from './hooks';
 
@@ -52,6 +56,25 @@ describe('translating a Claude Code hook', () => {
   it('wires the ask-context reader, which answers nothing for a missing file', async () => {
     expect(claudeHooks.askContext).toBeTypeOf('function');
     expect(await claudeHooks.askContext?.('/nonexistent/team8-ai-test.jsonl')).toBeUndefined();
+  });
+
+  it('answers with what readAskContext reads from a transcript', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'claude-hooks-'));
+    try {
+      const file = path.join(dir, 't.jsonl');
+      const ts = '2026-10-17T10:00:00.000Z';
+      const line = (content: unknown[]) =>
+        JSON.stringify({ type: 'assistant', uuid: 'a1', timestamp: ts, message: { role: 'assistant', content } });
+      await fs.writeFile(
+        file,
+        [line([{ type: 'text', text: 'Which jobs block the release?' }, { type: 'tool_use', id: 'tu1', name: 'AskUserQuestion', input: { questions: [] } }])].join('\n') + '\n',
+      );
+      const expected = await readAskContext(file);
+      expect(expected).toBe('Which jobs block the release?');
+      expect(await claudeHooks.askContext?.(file)).toBe(expected);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 
   it.each([

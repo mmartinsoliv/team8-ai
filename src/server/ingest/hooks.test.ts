@@ -229,6 +229,23 @@ describe('hook', () => {
     expect(permits.list()).toEqual([]);
   });
 
+  it("keeps the lead's hold when another session ends with an empty agent_id", async () => {
+    const handlers = createHookHandlers({ store, permits, translatorFor: claudeOnly, leadSessionId: () => 'lead-sid' });
+    const held = handlers.hook({
+      hook_event_name: 'PermissionRequest',
+      tool_name: 'AskUserQuestion',
+      tool_input: { questions: [] },
+      session_id: 'lead-sid',
+      timeout: 10000,
+    });
+
+    await handlers.hook({ hook_event_name: 'SessionEnd', session_id: 'someone-else', agent_id: '' });
+    expect(permits.list()).toHaveLength(1);
+
+    permits.resolve(permits.list()[0].id, 'allow');
+    await held;
+  });
+
   it("carries Claude's text before the call as the question card's context", async () => {
     const questions = [
       { question: 'Where should the choice live?', header: 'Storage', options: [{ label: 'URL' }, { label: 'localStorage' }], multiSelect: false },
@@ -386,6 +403,12 @@ describe("the band's TaskList poll", () => {
 
     expect(of(store.replay(), 'hook')).toHaveLength(0);
     expect(touched).toEqual([]);
+  });
+
+  it('stores nothing for a TaskList hook whose agent_id is empty', async () => {
+    const h = createHookHandlers({ store, permits, translatorFor: claudeOnly });
+    await h.hook({ hook_event_name: 'PreToolUse', tool_name: 'TaskList', session_id: 's', agent_id: '' });
+    expect(of(store.replay(), 'hook')).toHaveLength(0);
   });
 
   it("keeps a teammate's own TaskList call", async () => {
