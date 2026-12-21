@@ -202,3 +202,30 @@ describe('createBriefs', () => {
     expect(publish).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('when the session has no brief', () => {
+  const input = { agents, tasks: [task()] };
+
+  it('starts no process, writes nothing and shows nothing', async () => {
+    execFileMock.mockClear();
+    const run = vi.fn();
+    const briefs = createBriefs({ publish: vi.fn(), run, minGapMs: 0, enabled: () => false });
+    briefs.observe(input, true);
+    await expect(briefs.generate(input)).rejects.toThrow(/no brief/);
+    expect(briefs.current()).toBeUndefined();
+    expect(run).not.toHaveBeenCalled();
+    expect(execFileMock).not.toHaveBeenCalled();
+  });
+
+  it('works again as soon as the session on screen has one', async () => {
+    let on = false;
+    const run = vi.fn(async () => answer);
+    const briefs = createBriefs({ publish: vi.fn(), run, minGapMs: 0, enabled: () => on });
+    briefs.observe(input, true);
+    expect(run).not.toHaveBeenCalled();
+    on = true;
+    await briefs.generate(input);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(briefs.current()).toBeDefined();
+  });
+});

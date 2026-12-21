@@ -857,6 +857,23 @@ describe('push -> pull wiring', () => {
   );
 
   it(
+    'delivers a message to a teammate of a Claude session through its messaging',
+    async () => {
+      home = await layout();
+      const url = await boot(home);
+      const res = await fetch(`${url}/api/agents/${AGENT}/message`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'stand down' }),
+      });
+      expect(res.status).toBe(200);
+      const entries = JSON.parse(await fs.readFile(path.join(home, 'teams', TEAM, 'inboxes', `${AGENT}.json`), 'utf8')) as Array<{ text: string }>;
+      expect(entries.map((e) => e.text)).toEqual(['stand down']);
+    },
+    20_000,
+  );
+
+  it(
     'switches in --read-only, which still writes nothing into ~/.claude',
     async () => {
       home = await layout();
@@ -1790,6 +1807,24 @@ describe('which team a console boots onto', () => {
     await fs.appendFile(history, fakeRecord('said three'));
     expect((await selectSession(url, 'codex__demo')).status).toBe(200);
     expect(transcriptOf(await snapshot(url), FAKE_AGENT)).toEqual(['said one', 'said two', 'said late', 'said three']);
+  }, 30_000);
+
+  it('answers 409 unsupported to a brief request while a harness with no brief is on screen', async () => {
+    const dir = await emptyHome();
+    await fs.mkdir(path.join(dir, 'projects', SLUG), { recursive: true });
+    await liveSession(dir, SOLO_SESSION);
+    await fs.mkdir(path.join(dir, 'codex'), { recursive: true });
+    await fs.writeFile(path.join(dir, 'codex', 'demo.jsonl'), fakeRecord('said one'));
+    const url = await boot(dir, ['--session', SOLO_SESSION], null, FAKE_ENTRY);
+
+    expect((await selectSession(url, 'codex__demo')).status).toBe(200);
+    const res = await fetch(`${url}/api/sessions/codex__demo/brief`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'unsupported' });
   }, 30_000);
 
   it('gives a second tab a read-only view of a session of another harness', async () => {

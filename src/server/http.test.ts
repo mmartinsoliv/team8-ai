@@ -70,6 +70,8 @@ let briefCalls: string[];
 let planTasks: Record<number, string>;
 /** The messaging of the harness on screen; a test sets it to none to see the routes refuse. */
 let messaging: () => Harness['messaging'];
+/** Whether the session on screen has a brief. */
+let briefOn: () => boolean;
 
 
 async function boot(readOnly: boolean, webDist?: string): Promise<{ server: Server; url: string }> {
@@ -87,6 +89,7 @@ async function boot(readOnly: boolean, webDist?: string): Promise<{ server: Serv
   briefCalls = [];
   planTasks = {};
   messaging = () => ({ send: sendToInbox });
+  briefOn = () => true;
   hub = createStream(() => state, 50);
   const server = createHttpServer({
     permits,
@@ -98,6 +101,7 @@ async function boot(readOnly: boolean, webDist?: string): Promise<{ server: Serv
     readOnly,
     webDist,
     messaging: () => messaging(),
+    briefEnabled: () => briefOn(),
     lineText: (agent: string, id: string) => lineTexts[`${agent}|${id}`],
     planTask: (n: number) => planTasks[n],
     workflowScript: (runId: string) => {
@@ -514,6 +518,18 @@ describe('control routes', () => {
       expect(frame.type).toBe('plan_approval_response');
       expect(frame.requestId).toBe('plan-1');
       expect(frame.approved).toBe(true);
+    } finally {
+      await shutdown(server);
+    }
+  });
+
+  it('answers 409 and writes nothing when approving a plan with no messaging on screen', async () => {
+    const { server, url } = await boot(false);
+    messaging = () => undefined;
+    try {
+      const res = await post(`${url}/api/plans/plan-1/approve`);
+      expect(res.status).toBe(409);
+      await expect(fs.access(path.join(dir, TEAM, 'inboxes', 'probe-alpha.json'))).rejects.toThrow();
     } finally {
       await shutdown(server);
     }
@@ -1096,6 +1112,14 @@ describe('POST /api/sessions/:id/brief', () => {
 
   // One session is on screen and its state is all this console holds; a brief
   // for another would be written from nothing.
+  it('answers 409 unsupported when the session on screen has no brief', async () => {
+    briefOn = () => false;
+    const res = await post(`${url}/api/sessions/${state.leadSessionId}/brief`);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'unsupported' });
+    expect(briefCalls).toEqual([]);
+  });
+
   it('404s a session this console is not showing', async () => {
     const res = await post(`${url}/api/sessions/some-other-session/brief`);
     expect(res.status).toBe(404);

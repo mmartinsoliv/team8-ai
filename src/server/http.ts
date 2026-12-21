@@ -151,6 +151,8 @@ export interface HttpDeps {
    * brief for another would be answered from state nobody here holds.
    */
   generateBrief?: (sessionId: string) => Promise<Brief | null>;
+  /** False when the harness running the session on screen has no brief. */
+  briefEnabled?: () => boolean;
   /** Spec §5.4's shutdown action: `/api/shutdown`, which a newer build uses to replace this one. */
   onShutdown?: () => void;
   /** Directory holding the built web bundle (default: {@link DEFAULT_WEB_DIST}). */
@@ -488,6 +490,10 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
           const id = decodeSegment(briefMatch[1]);
           if (id === null) {
             json(res, 400, BAD_SEGMENT_BODY);
+            return;
+          }
+          if (deps.briefEnabled && !deps.briefEnabled()) {
+            json(res, 409, { error: 'unsupported', message: 'this harness has no brief' });
             return;
           }
           const out = await deps.generateBrief(id);
