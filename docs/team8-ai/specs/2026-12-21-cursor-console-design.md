@@ -102,7 +102,11 @@ proceeds as Cursor's own settings decide.
 already calls `feed.activity(agent)` after each hook, and the feed merges the journal on that read:
 
 - model: from any payload;
-- time: the arrival time of the hook stamps the rows read right after it;
+- time: a row is stamped when it is read, but never later than the end of its turn (stop) or of its session
+  (sessionEnd), and a subagent's rows never later than its Task call's return; a subagent's first row takes its first
+  hook's time when that is earlier, and a call read after its result's hook takes that hook's time. A prompt or a tool
+  hook after an end reopens the session. A session that ends with no stop (headless, a /quit mid-turn) still idles
+  its lead;
 - tool results: `tool_output` and `duration` from postToolUse, `error_message` from postToolUseFailure. A result joins
   the first JSONL tool call of the same session that has none and the same key: the tool name and its main argument
   (Shell: command; Read, Write, Edit: path or file_path; Grep: pattern; Task: description). Any other tool joins by

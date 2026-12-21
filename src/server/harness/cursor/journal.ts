@@ -57,7 +57,9 @@ export function createJournal(): Journal {
       const event = str(b.hook_event_name);
       if (event === 'stop') j.turnEnded = now;
       else if (event === 'beforeSubmitPrompt' || event === 'preToolUse' || event === 'postToolUse' || event === 'postToolUseFailure') {
+        // Work after an end is a resumed session, though no sessionStart was seen.
         j.turnEnded = undefined;
+        j.ended = undefined;
       }
       if (event === 'sessionStart') {
         j.turnEnded = undefined;

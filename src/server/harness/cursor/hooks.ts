@@ -68,10 +68,12 @@ export function createCursorHooks(
       journal.record(b, now());
       const parent = journal.parentOf(id);
       const name = str(b.hook_event_name) ?? '';
+      // Any other hook reads as work: one that answers a turn already stopped must not reopen it.
+      const after = name === 'afterAgentResponse' && journal.get(id)?.turnEnded !== undefined;
       return {
         route: 'hook',
         kind: KINDS[name] ?? 'other',
-        name: NAMES[name] ?? name,
+        name: after ? 'Stop' : (NAMES[name] ?? name),
         agent: parent ? id : leadName,
         scoped: parent !== undefined,
         session: sessionKey('cursor', parent ?? id),

@@ -152,6 +152,50 @@ describe('a Cursor session in the console', () => {
 
     const nodes = flattenSubagents(project(events, false, clock).subagents?.['team-lead'] ?? []);
     expect(nodes).toHaveLength(1);
-    expect(nodes[0].durationMs).toBeGreaterThanOrEqual(0);
+    // The call moves back to its result's hook: made and returned at once, not clamped to the read.
+    expect(nodes[0].durationMs).toBe(0);
+    expect(nodes[0].queuedAt).toBe(clock - 1000);
+  });
+
+  it('has its lead go idle when the session ends with no stop, as headless and a mid-turn /quit do', async () => {
+    await writeMain(PROMPT);
+    await post(hook('beforeSubmitPrompt'));
+    at(clock + 1000);
+    await writeMain(assistant([{ type: 'tool_use', name: 'Shell', input: { command: 'echo probe-ok' } }]));
+    await post(hook('preToolUse'));
+    expect(lead()?.status).toBe('working');
+    at(clock + 1000);
+    await post(hook('sessionEnd'));
+    expect(lead()?.status).toBe('idle');
+    // A line read later still belongs before the end.
+    at(clock + 1000);
+    await writeMain(assistant([text('late')]));
+    await feed.activity('team-lead');
+    expect(lead()?.status).toBe('idle');
+  });
+
+  it('keeps its lead idle when afterAgentResponse comes after the stop', async () => {
+    await writeMain(PROMPT);
+    await post(hook('beforeSubmitPrompt'));
+    at(clock + 1000);
+    await post(hook('stop'));
+    at(clock + 1000);
+    await post(hook('afterAgentResponse'));
+    expect(lead()?.status).toBe('idle');
+  });
+
+  it('stamps a resumed session’s new turn at its own time, not at the old end', async () => {
+    await writeMain(PROMPT);
+    await post(hook('beforeSubmitPrompt'));
+    at(clock + 1000);
+    await post(hook('sessionEnd'));
+    const ended = clock;
+    // Resumed with no sessionStart seen.
+    at(clock + 60_000);
+    await writeMain(PROMPT.replace('go', 'again'));
+    await post(hook('beforeSubmitPrompt'));
+    expect(lead()?.status).toBe('working');
+    const last = events.filter((e) => e.kind === 'transcript').flatMap((e) => (e.payload as { records: { timestamp?: string }[] }).records).at(-1);
+    expect(Date.parse(last!.timestamp!)).toBeGreaterThan(ended);
   });
 });

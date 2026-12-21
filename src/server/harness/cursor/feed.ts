@@ -3,7 +3,7 @@ import path from 'node:path';
 import { parseSessionKey } from '../../../shared/harness';
 import { digestOf, emptySubagentFold, foldSubagentRecords, type SubagentFold } from '../../../shared/subagents';
 import type { TranscriptRecord } from '../../../shared/transcript';
-import type { SubagentPayload, TranscriptPayload } from '../../project';
+import type { HookPayload, SubagentPayload, TranscriptPayload } from '../../project';
 import type { EventSink, Feed, SessionTarget } from '../contract';
 import { findSessions, type CursorSession } from './discovery';
 import type { Journal, SessionJournal, ToolResult } from './journal';
@@ -35,6 +35,8 @@ export interface CursorMarker {
   order: string[];
   tasks: TaskCall[];
   folds: Record<string, SubagentFold>;
+  /** The session end the lead was last idled for. */
+  idled?: number;
 }
 
 const LEAD = 'team-lead';
@@ -224,6 +226,15 @@ export function openCursorFeed(opts: {
     if (own.length > 0) {
       const payload: TranscriptPayload = { agent: LEAD, records: own, ...(fromStart ? { fromStart: true } : {}) };
       sink.append('transcript', payload, LEAD);
+    }
+    // The console idles a lead on Stop only, and a session can end without one: headless
+    // runs send none, nor does a /quit mid-turn. Only this feed knows the end is its own
+    // session's, so it says so here rather than the translator, which sees every session's.
+    const ended = journal.get(id)?.ended;
+    if (ended !== undefined && marker.idled !== ended) {
+      marker.idled = ended;
+      const stop: HookPayload = { event: 'Stop', agent: LEAD };
+      sink.append('hook', stop, LEAD);
     }
     for (const { sub, recs } of subs) {
       const call = tasks[marker.order.indexOf(sub)];
