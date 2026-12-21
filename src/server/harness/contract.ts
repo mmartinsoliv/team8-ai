@@ -2,6 +2,7 @@ import type { DecidedMode, PastSession, SessionRow } from '../../shared/domain';
 import type { HarnessInfo } from '../../shared/harness';
 import type { SessionMode } from '../../shared/session-mode';
 import type { Store } from '../store';
+import type { HookTranslator } from './hooks';
 
 /** What a session opens as. Every session id here is a session key. */
 export interface SessionTarget {
@@ -87,11 +88,13 @@ export interface Feed {
 }
 
 /**
- * What the server asks of a coding agent it can show. Hooks and controls join
- * as each moves behind an adapter (#5, #6).
+ * What the server asks of a coding agent it can show, its hooks included.
+ * Messaging and the resume command join in the next task (#6).
  */
 export interface Harness {
   readonly info: HarnessInfo;
+  /** Reads this harness's hooks and answers them in its own words. */
+  readonly hooks: HookTranslator;
   /** `current` is the session key or the team name on screen; its row is flagged. */
   listLive(current: string): Promise<LiveListing>;
   /** Sessions running now, leaving out `except`: one that is ending still looks alive. */

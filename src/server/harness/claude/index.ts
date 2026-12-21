@@ -5,6 +5,7 @@ import {
   listLive, listPast, readSessions, sessionProjectDir, workflowScriptOf, type SessionFacts,
 } from './discovery';
 import { startFileIngest, type FileIngest } from './files';
+import { claudeHooks } from './hooks';
 import { createLook, type ClaudeRoots } from './look';
 
 export interface ClaudeOptions {
@@ -40,6 +41,7 @@ export function createClaudeHarness({ home, cwd }: ClaudeOptions): Harness {
   };
   return {
     info: CLAUDE_INFO,
+    hooks: claudeHooks,
     look: () => createLook(roots),
     async listLive(current) {
       const listing = await listLive(roots.teams, roots.sessions, roots.projects, current);

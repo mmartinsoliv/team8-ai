@@ -21,6 +21,11 @@ harnessContract('the fake adapter', async () => {
     ended: async () => (past.push(pastRow()), 'codex__past'),
     record: fakeRecord,
     strange: '{"kind":"from-a-later-version"}\n',
+    hookSamples: {
+      permission: { event: 'ask', session: 's1', tool: 'Bash', input: { command: 'ls' } },
+      prompt: { event: 'prompt', session: 's1', text: 'hi' },
+      foreign: { event: 'ask', harness: 'cursor' },
+    },
     write: (key, raw) => fs.appendFile(path.join(dir, `${parseSessionKey(key).id}.jsonl`), raw),
     close: () => fs.rm(dir, { recursive: true, force: true }),
   };
@@ -89,6 +94,16 @@ it('finds the adapter a session key names, and none for a harness it has no adap
   expect(registry.find('a')).toBe(claude);
   expect(registry.find('codex__a')).toBe(codex);
   expect(registry.find('cursor__a')).toBeUndefined();
+});
+
+it('finds the translator for a harness id, and Claude Code when none is named', () => {
+  const codex = fakeHarness();
+  // Its own translator, so finding the wrong adapter's shows.
+  const claude = { ...fakeHarness(), info: { ...fakeHarness().info, id: 'claude' as const }, hooks: { ...codex.hooks } };
+  const registry = createRegistry([codex, claude]);
+  expect(registry.translatorFor('codex')).toBe(codex.hooks);
+  expect(registry.translatorFor(undefined)).toBe(claude.hooks);
+  expect(registry.translatorFor('cursor')).toBeUndefined();
 });
 
 it('gives the look behind each listing, and none for an adapter that failed', async () => {

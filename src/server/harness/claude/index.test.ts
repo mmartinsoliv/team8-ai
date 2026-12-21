@@ -39,6 +39,11 @@ async function world() {
         message: { role: 'assistant', content: [{ type: 'text', text }] },
       })}\n`,
     strange: `${JSON.stringify({ type: 'from-a-later-version', payload: { a: 1 } })}\n`,
+    hookSamples: {
+      permission: { hook_event_name: 'PermissionRequest', session_id: 's1', tool_name: 'Bash', tool_input: { command: 'ls' } },
+      prompt: { hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'hi' },
+      foreign: { hook_event_name: 'PermissionRequest', harness: 'cursor', session_id: 'x' },
+    },
     write: (id: string, raw: string) =>
       fs.appendFile(path.join(projects, CWD.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`), raw),
     close: () => fs.rm(dir, { recursive: true, force: true }),
