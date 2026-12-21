@@ -16,11 +16,24 @@ export interface StreamState {
   waiting: ToolResult[];
   usage: number;
   ended: boolean;
+  /** Keys of calls the feed closed itself ('finished'): the hook result each still owes is dropped, never joined elsewhere. */
+  finished: string[];
 }
-export interface CursorMarker { main: StreamState; subagents: Record<string, StreamState>; order: string[] }
+/**
+ * Where a feed stopped, so the next one on the same session goes on from there.
+ * The Task calls and the subagents' folds sit in lines that are not read again,
+ * so they travel with it.
+ */
+export interface CursorMarker {
+  main: StreamState;
+  subagents: Record<string, StreamState>;
+  order: string[];
+  tasks: TaskCall[];
+  folds: Record<string, SubagentFold>;
+}
 
 const LEAD = 'team-lead';
-const fresh = (): StreamState => ({ lines: 0, open: [], results: 0, waiting: [], usage: 0, ended: false });
+const fresh = (): StreamState => ({ lines: 0, open: [], results: 0, waiting: [], usage: 0, ended: false, finished: [] });
 const iso = (ms: number) => new Date(ms).toISOString();
 
 type Block = { type?: string; id?: string; name?: string; input?: unknown };
@@ -80,8 +93,15 @@ async function readStream(
     state.results = j.results.length;
     const still: ToolResult[] = [];
     for (const result of state.waiting) {
+      // The call this result belongs to was already closed by the feed: it joins nothing else.
+      const owed = state.finished.indexOf(result.key);
+      if (owed >= 0) {
+        state.finished.splice(owed, 1);
+        continue;
+      }
       const i = state.open.findIndex((c) => c.key === result.key);
-      const at2 = i >= 0 ? i : state.open.findIndex((c) => c.name === result.name);
+      // Only a tool with no main argument to key it by joins by name, in order.
+      const at2 = i >= 0 ? i : result.key === result.name ? state.open.findIndex((c) => c.name === result.name) : -1;
       if (at2 < 0) {
         still.push(result);
         continue;
@@ -123,9 +143,8 @@ export function openCursorFeed(opts: {
   const id = target ? parseSessionKey(target.session).id : undefined;
   const marker: CursorMarker = opts.marker
     ? structuredClone(opts.marker)
-    : { main: fresh(), subagents: {}, order: [] };
-  const tasks: TaskCall[] = [];
-  const folds = new Map<string, SubagentFold>();
+    : { main: fresh(), subagents: {}, order: [], tasks: [], folds: {} };
+  const { tasks, folds } = marker;
   let session: CursorSession | undefined;
   let closed = false;
   let chain: Promise<void> = Promise.resolve();
@@ -150,7 +169,8 @@ export function openCursorFeed(opts: {
       const call = tasks[marker.order.indexOf(sub)];
       const open = call ? marker.main.open.findIndex((c) => c.id === call.id) : -1;
       if (!marker.subagents[sub].ended || open < 0) continue;
-      marker.main.open.splice(open, 1);
+      const [closedCall] = marker.main.open.splice(open, 1);
+      marker.main.finished.push(closedCall.key);
       own.push({
         type: 'user', uuid: `cursor:${id}:result:${call.id}`, timestamp: at,
         message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call.id, content: 'finished' }] },
@@ -162,9 +182,8 @@ export function openCursorFeed(opts: {
     }
     for (const { sub, recs } of subs) {
       const call = tasks[marker.order.indexOf(sub)];
-      if (!call || (recs.length === 0 && folds.has(sub))) continue;
-      const fold = folds.get(sub) ?? emptySubagentFold();
-      folds.set(sub, fold);
+      if (!call || (recs.length === 0 && folds[sub])) continue;
+      const fold = (folds[sub] ??= emptySubagentFold());
       foldSubagentRecords(fold, recs);
       const payload: SubagentPayload = {
         toolUseId: call.id, agentId: sub,
