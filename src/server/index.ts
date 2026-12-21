@@ -61,6 +61,8 @@ export interface Cli {
   command: 'run' | 'setup' | 'uninstall' | 'measure' | 'console';
   /** setup and uninstall: which harness's hooks. */
   harness: 'claude' | 'cursor';
+  /** A flag value that cannot be acted on; main prints it and does nothing else. */
+  invalid?: string;
   port: number;
   readOnly: boolean;
   confirm: boolean;
@@ -109,12 +111,18 @@ export function parseArgs(argv: string[]): Cli {
   let cwd = process.cwd();
   let json = false;
   let since: string | undefined;
+  let invalid: string | undefined;
+  const harnessOf = (value: string | undefined): Cli['harness'] => {
+    if (value === 'claude' || value === 'cursor') return value;
+    invalid = `unknown --harness ${JSON.stringify(value ?? '')}: use claude or cursor`;
+    return harness;
+  };
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === 'setup' || arg === 'uninstall' || arg === 'measure' || arg === 'console') command = arg;
-    else if (arg === '--harness') harness = argv[++i] === 'cursor' ? 'cursor' : 'claude';
-    else if (arg.startsWith('--harness=')) harness = arg.slice('--harness='.length) === 'cursor' ? 'cursor' : 'claude';
+    else if (arg === '--harness') harness = harnessOf(argv[++i]);
+    else if (arg.startsWith('--harness=')) harness = harnessOf(arg.slice('--harness='.length));
     else if (arg === '--read-only') readOnly = true;
     else if (arg === '--yes') confirm = true;
     else if (arg === '--cwd') cwd = argv[++i];
@@ -150,6 +158,7 @@ export function parseArgs(argv: string[]): Cli {
     cwd,
     json,
     since,
+    ...(invalid ? { invalid } : {}),
   };
 }
 
@@ -222,19 +231,31 @@ function modesOnFrame(
 }
 
 /**
- * The adapters of the harnesses installed here: each one whose home folder
- * exists, Claude Code first. With neither, Claude Code alone, as before Cursor.
+ * The adapters of the harnesses installed here, Claude Code first. With
+ * neither, Claude Code alone, as before Cursor. Claude Code counts as installed
+ * by what only it writes: the console itself creates `<claudeHome>/team8-ai`
+ * (its store, console-restart.sh's lock), so the folder alone proves nothing.
  */
 export function harnessesFor(cli: Cli, exists: (dir: string) => boolean): Harness[] {
   const found: Harness[] = [];
-  if (exists(cli.claudeHome)) found.push(createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd }));
+  const claudeHere = exists(path.join(cli.claudeHome, 'projects')) || exists(path.join(cli.claudeHome, 'settings.json'));
+  if (claudeHere) found.push(createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd }));
   if (exists(cli.cursorHome)) found.push(createCursorHarness({ home: cli.cursorHome }));
   return found.length > 0 ? found : [createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd })];
+}
+
+/** What `team8-ai console` starts the server with: its port and the homes it was given. */
+export function consoleStartArgs(cli: Cli, server: string): string[] {
+  return [server, '--port', String(cli.port), '--claude-home', cli.claudeHome, '--cursor-home', cli.cursorHome];
 }
 
 /** `extra` adapters come after the installed ones. Only tests pass any. */
 export async function main(argv: string[], extra: readonly Harness[] = []): Promise<number> {
   const cli = parseArgs(argv);
+  if (cli.invalid) {
+    console.error(cli.invalid);
+    return 1;
+  }
 
   if (cli.command === 'measure') {
     if (!cli.session) {
@@ -264,12 +285,13 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
       port: cli.port,
       isUp: async () => {
         try {
-          return (await fetch(`http://127.0.0.1:${cli.port}/health`, { signal: AbortSignal.timeout(1000) })).status > 0;
+          const res = await fetch(`http://127.0.0.1:${cli.port}/health`, { signal: AbortSignal.timeout(1000) });
+          return res.ok && ((await res.json()) as { ok?: unknown }).ok === true;
         } catch {
           return false;
         }
       },
-      start: () => spawn(process.execPath, [server, '--port', String(cli.port)], { detached: true, stdio: 'ignore' }).unref(),
+      start: () => spawn(process.execPath, consoleStartArgs(cli, server), { detached: true, stdio: 'ignore' }).unref(),
       open: (url) => spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { detached: true, stdio: 'ignore' }).unref(),
     });
   }
@@ -293,8 +315,12 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
   process.on('unhandledRejection', (err) => logError('unhandled rejection', err));
   process.on('uncaughtException', (err) => logError('uncaught exception', err));
 
-  const guard = checkClaudeVersion(await readClaudeVersion());
-  console.log(guard.ok ? guard.message : `warning: ${guard.message}`);
+  const installed = harnessesFor(cli, existsSync);
+  // A machine with only Cursor has no Claude Code version to warn about.
+  if (installed.some((h) => h.info.id === 'claude')) {
+    const guard = checkClaudeVersion(await readClaudeVersion());
+    console.log(guard.ok ? guard.message : `warning: ${guard.message}`);
+  }
 
   // Claimed before the store and the boot load, which take seconds on a busy
   // ~/.claude. A closed port for that long sends every hook's POST on to
@@ -309,7 +335,6 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
     process.exit(1);
   }
 
-  const installed = harnessesFor(cli, existsSync);
   // What opens when nothing is on screen yet: a Claude Code team when Claude
   // Code is here, else the one harness that is.
   const fallback = installed.find((h) => h.info.id === 'claude') ?? installed[0];
