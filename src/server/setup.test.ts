@@ -122,6 +122,14 @@ describe('hookBlock', () => {
     });
   });
 
+  it('says in every console POST that the hook belongs to Claude Code', () => {
+    for (const event of HOOK_EVENTS) {
+      expect((block.hooks[event] as HookEntry[])[0].hooks[0].command).toContain('http://127.0.0.1:4823/hook?harness=claude');
+    }
+    expect(block.statusLine.command).toContain('http://127.0.0.1:4823/statusline?harness=claude');
+    expect(block.subagentStatusLine.command).toContain('http://127.0.0.1:4823/substatus?harness=claude');
+  });
+
   it('honours a non-default port', () => {
     const other = hookBlock(4400);
     expect(((other.hooks.Stop as HookEntry[])[0].hooks[0]).command).toContain(
@@ -169,6 +177,12 @@ describe("the plugin's own hooks.json", () => {
   const shipped = JSON.parse(
     readFileSync(new URL('../../plugin/hooks/hooks.json', import.meta.url), 'utf8'),
   ) as { hooks: Record<string, HookEntry[]> };
+
+  it('names the harness in every console POST, so the plugin copy and the installed copy agree', () => {
+    const urls = JSON.stringify(shipped).match(/http:\/\/127\.0\.0\.1:4823\/[a-z]+(\?[a-z=]+)?/g) ?? [];
+    expect(urls.length).toBeGreaterThan(0);
+    for (const url of urls) expect(url).toMatch(/\?harness=claude$/);
+  });
 
   it('registers every event the settings installer would, on the default port', () => {
     expect(Object.keys(shipped.hooks)).toEqual([...HOOK_EVENTS]);
@@ -315,6 +329,13 @@ describe("the plugin's own settings.json", () => {
   // (Claude Code 2.1.296), as the lowest-precedence layer. This one carries the
   // console's status line, the same command the installer writes on the
   // default port, so the two cannot drift.
+  it("names the harness in the plugin's own subagent status line", () => {
+    const plugin = JSON.parse(readFileSync(new URL('../../plugin/settings.json', import.meta.url), 'utf8')) as {
+      subagentStatusLine: { command: string };
+    };
+    expect(plugin.subagentStatusLine.command).toContain('/substatus?harness=claude');
+  });
+
   it('carries exactly the subagent status line the installer writes on the default port', () => {
     const shipped = JSON.parse(
       readFileSync(new URL('../../plugin/settings.json', import.meta.url), 'utf8'),
@@ -432,6 +453,25 @@ describe('mergeHookBlock / removeHookBlock', () => {
   it('uninstall removes the task gate', () => {
     const cleaned = removeHookBlock(mergeHookBlock({}, 4823)) as { hooks?: Record<string, HookEntry[]> };
     expect((cleaned.hooks?.PreToolUse ?? []).filter((e) => e.matcher === 'TaskCreate|TaskUpdate')).toHaveLength(0);
+  });
+
+  it('an old unmarked console install is replaced by the marked one, user hooks untouched', () => {
+    const oldHook = (route: string) => `curl -sS -m 2 -X POST --data-binary @- http://127.0.0.1:4823/${route} 2>/dev/null || exit 0`;
+    const old = {
+      hooks: {
+        Stop: [
+          { hooks: [{ type: 'command', command: oldHook('hook') }] },
+          { hooks: [{ type: 'command', command: 'notify-slack' }] },
+        ],
+      },
+      statusLine: { type: 'command', command: `curl -sS -X POST http://127.0.0.1:4823/statusline >/dev/null 2>&1; printf ''` },
+    };
+    const merged = mergeHookBlock(old, 4823) as { hooks: Record<string, HookEntry[]>; statusLine: { command: string } };
+    const commands = merged.hooks.Stop.map((e) => e.hooks[0].command);
+    expect(commands.filter((c) => c.includes('127.0.0.1:4823/hook'))).toHaveLength(1);
+    expect(commands.filter((c) => c.includes('/hook?harness=claude'))).toHaveLength(1);
+    expect(commands).toContain('notify-slack');
+    expect(merged.statusLine.command).toContain('/statusline?harness=claude');
   });
 
   it("an upgrade strips the old gate entries and keeps a user's own hook beside them", () => {

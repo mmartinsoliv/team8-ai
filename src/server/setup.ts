@@ -90,8 +90,9 @@ export interface HookBlock {
   env: Record<string, string>;
 }
 
+// The harness is named in the URL: a hook with no name is Claude Code's too, so installs from before this still work.
 function post(port: number, route: string): string {
-  return `curl -sS -m 2 -X POST -H 'content-type: application/json' --data-binary @- http://127.0.0.1:${port}/${route} >/dev/null 2>&1; printf ''`;
+  return `curl -sS -m 2 -X POST -H 'content-type: application/json' --data-binary @- http://127.0.0.1:${port}/${route}?harness=claude >/dev/null 2>&1; printf ''`;
 }
 
 // An `http` hook has no setting to stay quiet when nothing answers: Claude
@@ -110,7 +111,7 @@ function post(port: number, route: string): string {
 // has no access to curl's exit code without a second statement — the script
 // re-checks /health itself and exits when the console is merely slow.
 function observe(port: number, timeoutSeconds: number): string {
-  return `curl -sS -m ${timeoutSeconds} -X POST -H 'content-type: application/json' --data-binary @- http://127.0.0.1:${port}/hook 2>/dev/null || OCTO_PORT=${port} '${RESTART_SCRIPT}'; exit 0`;
+  return `curl -sS -m ${timeoutSeconds} -X POST -H 'content-type: application/json' --data-binary @- http://127.0.0.1:${port}/hook?harness=claude 2>/dev/null || OCTO_PORT=${port} '${RESTART_SCRIPT}'; exit 0`;
 }
 
 // Same sh pre-filter as plugin/hooks/hooks.json. Hooks are user-scope, so this
