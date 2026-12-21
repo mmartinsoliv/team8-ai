@@ -1,0 +1,4 @@
+{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Monday, Dec 21, 2026, 9:52 AM (UTC-3)</timestamp>\n<user_query>\nList the files in /work/app.\n</user_query>"}]}}
+{"role":"assistant","message":{"content":[{"type":"tool_use","name":"Shell","input":{"command":"ls -la /work/app","description":"List files"}}]}}
+{"role":"assistant","message":{"content":[{"type":"text","text":"README.md hello.txt"}]}}
+{"type":"turn_ended","status":"success"}

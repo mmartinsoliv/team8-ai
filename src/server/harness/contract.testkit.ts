@@ -18,7 +18,10 @@ export interface HarnessWorld {
   strange: string;
   /** Appends to a session's history exactly as given. */
   write(key: string, raw: string): Promise<void>;
-  /** Payloads in this harness's own shape; `foreign` is one that shows it belongs to another harness. */
+  /**
+   * Payloads in this harness's own shape. `permission` is what it sends before
+   * an action that may need the user; `foreign` shows it belongs to another harness.
+   */
   hookSamples: { permission: unknown; prompt: unknown; foreign: unknown };
   close(): Promise<void>;
 }
@@ -220,19 +223,27 @@ export function harnessContract(name: string, open: () => Promise<HarnessWorld>)
         feed.close();
       }));
 
-    it('turns a permission request and a prompt into normalised events', () =>
+    it('turns a prompt into a normalised event, and a permission request into one only when it can be answered', () =>
       inWorld(async (w) => {
-        expect(w.harness.hooks.translate('hook', w.hookSamples.permission, 'lead')).toMatchObject({ route: 'hook', kind: 'permission', agent: expect.any(String) });
         expect(w.harness.hooks.translate('hook', w.hookSamples.prompt, 'lead')).toMatchObject({ route: 'hook', kind: 'prompt' });
+        const request = w.harness.hooks.translate('hook', w.hookSamples.permission, 'lead');
+        expect(request).toMatchObject({ route: 'hook', agent: expect.any(String) });
+        if (w.harness.info.capabilities.approvals) expect(request).toMatchObject({ kind: 'permission' });
+        else expect(request).not.toMatchObject({ kind: 'permission' });
       }));
 
-    it('answers allow and deny in different words, and never throws for the rest', () =>
+    it('answers allow and deny in different words when it takes approvals, nothing when it does not, and never throws', () =>
       inWorld(async (w) => {
         const request = w.harness.hooks.translate('hook', w.hookSamples.permission, 'lead');
         if (!request || request.route !== 'hook') throw new Error('no request');
         const allow = w.harness.hooks.answer(request, { kind: 'permission', outcome: { decision: 'allow' } });
         const deny = w.harness.hooks.answer(request, { kind: 'permission', outcome: { decision: 'deny', reason: 'no' } });
-        expect(JSON.stringify(allow)).not.toBe(JSON.stringify(deny));
+        if (w.harness.info.capabilities.approvals) {
+          expect(JSON.stringify(allow)).not.toBe(JSON.stringify(deny));
+        } else {
+          expect(allow).toEqual({});
+          expect(deny).toEqual({});
+        }
         expect(() => w.harness.hooks.answer(request, { kind: 'permission', outcome: { decision: 'withdrawn' } })).not.toThrow();
         expect(() => w.harness.hooks.answer(request, { kind: 'none' })).not.toThrow();
       }));

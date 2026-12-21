@@ -19,12 +19,13 @@ export function agentNameFrom(raw: unknown, leadName = 'team-lead'): string {
 }
 
 /**
- * A payload that says it belongs to another harness. Cursor can load hooks
- * written for Claude Code, so one event may arrive by two routes; the hook
- * the installer writes for the other harness names itself in `harness`. The
- * Cursor hooks issue adds Cursor's own markers here once they are recorded.
+ * A payload that belongs to another harness. Cursor's CLI loads
+ * ~/.claude/settings.json hooks and enabled Claude Code plugins, so a Cursor
+ * event can reach this route; every Cursor payload carries `cursor_version`.
+ * The hook the installer writes for another harness names itself in `harness`.
  */
 export function isForeign(b: Bag): boolean {
+  if (typeof b.cursor_version === 'string') return true;
   const harness = str(b.harness);
   return harness !== undefined && harness !== 'claude';
 }

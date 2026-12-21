@@ -1,0 +1,17 @@
+{
+  "conversation_id": "00000000-0000-4000-8000-000000000001",
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "generation_id": "00000000-0000-4000-8000-0000000000a1",
+  "model": "composer-2.5",
+  "cursor_version": "2026.12.15-99da7c2",
+  "workspace_roots": [
+    "/work/app"
+  ],
+  "user_email": "user@example.com",
+  "transcript_path": "/home/u/.cursor/projects/work-app/agent-transcripts/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000001.jsonl",
+  "hook_event_name": "sessionEnd",
+  "reason": "completed",
+  "final_status": "completed",
+  "duration_ms": 54873,
+  "is_background_agent": false
+}

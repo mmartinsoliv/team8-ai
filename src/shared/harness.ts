@@ -12,12 +12,25 @@ export interface Capabilities {
   cost: boolean;
   exactTimestamps: boolean;
   brief: boolean;
+  /** A line the usage view draws under its title, when this harness's figures need one. */
+  usageNote?: string;
 }
 
 /** What Claude Code supports: the set the browser assumes when the frame names no harness. */
 export const CLAUDE_CAPABILITIES: Capabilities = {
   teams: true, workflows: true, messaging: true, approvals: true, tasks: true,
   tokenUsage: true, cost: true, exactTimestamps: true, brief: true,
+};
+
+/**
+ * What Cursor's CLI supports. Its hooks report tokens per turn, but only while
+ * the console runs, and Cursor bills through its own plan, so no cost is drawn.
+ * Its permission hooks fire before every matching action, so the console never answers one.
+ */
+export const CURSOR_CAPABILITIES: Capabilities = {
+  teams: false, workflows: false, messaging: false, approvals: false, tasks: false,
+  tokenUsage: true, cost: false, exactTimestamps: false, brief: false,
+  usageNote: 'Tokens counted while the console was running',
 };
 
 export interface HarnessInfo {
