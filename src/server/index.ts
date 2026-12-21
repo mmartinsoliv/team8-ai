@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,7 @@ import { checkClaudeVersion, readClaudeVersion, runSetup } from './setup';
 import { logError, logInfo } from './log';
 import { runMeasure } from './measure/cli';
 import { createClaudeHarness } from './harness/claude';
+import { createCursorHarness } from './harness/cursor';
 import type { Feed, Harness, Look, ResumeMarker, SessionTarget, TargetFacts } from './harness/contract';
 import { createRepos } from './repos';
 import { createRegistry, markCurrent, type Looks } from './harness/registry';
@@ -57,6 +59,8 @@ export interface Cli {
   readOnly: boolean;
   confirm: boolean;
   claudeHome: string;
+  /** Where Cursor keeps its sessions; its adapter is registered only when this exists. */
+  cursorHome: string;
   settingsPath: string;
   dbPath: string;
   team?: string;
@@ -88,6 +92,7 @@ export function parseArgs(argv: string[]): Cli {
   // CLAUDE_CONFIG_DIR, so the server it starts has to agree — otherwise the
   // launcher announces a team the server is not watching.
   let claudeHome = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+  let cursorHome = path.join(os.homedir(), '.cursor');
   // The launcher already knows which team it announced; --team lets it tell
   // the server directly instead of trusting discovery to land on the same one.
   let team: string | undefined;
@@ -109,6 +114,8 @@ export function parseArgs(argv: string[]): Cli {
     else if (arg.startsWith('--port=')) port = Number(arg.slice('--port='.length));
     else if (arg === '--claude-home') claudeHome = argv[++i];
     else if (arg.startsWith('--claude-home=')) claudeHome = arg.slice('--claude-home='.length);
+    else if (arg === '--cursor-home') cursorHome = argv[++i];
+    else if (arg.startsWith('--cursor-home=')) cursorHome = arg.slice('--cursor-home='.length);
     else if (arg === '--team') team = argv[++i];
     else if (arg.startsWith('--team=')) team = arg.slice('--team='.length);
     else if (arg === '--session') session = argv[++i];
@@ -125,6 +132,7 @@ export function parseArgs(argv: string[]): Cli {
     readOnly,
     confirm,
     claudeHome,
+    cursorHome,
     settingsPath: path.join(claudeHome, 'settings.json'),
     dbPath: path.join(claudeHome, 'team8-ai', 'events.db'),
     team,
@@ -203,7 +211,18 @@ function modesOnFrame(
   };
 }
 
-/** `extra` adapters come after Claude Code's. Only tests pass any. */
+/**
+ * The adapters of the harnesses installed here: each one whose home folder
+ * exists, Claude Code first. With neither, Claude Code alone, as before Cursor.
+ */
+export function harnessesFor(cli: Cli, exists: (dir: string) => boolean): Harness[] {
+  const found: Harness[] = [];
+  if (exists(cli.claudeHome)) found.push(createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd }));
+  if (exists(cli.cursorHome)) found.push(createCursorHarness({ home: cli.cursorHome }));
+  return found.length > 0 ? found : [createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd })];
+}
+
+/** `extra` adapters come after the installed ones. Only tests pass any. */
 export async function main(argv: string[], extra: readonly Harness[] = []): Promise<number> {
   const cli = parseArgs(argv);
 
@@ -250,9 +269,12 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
     process.exit(1);
   }
 
-  const claude = createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd });
+  const installed = harnessesFor(cli, existsSync);
+  // What opens when nothing is on screen yet: a Claude Code team when Claude
+  // Code is here, else the one harness that is.
+  const fallback = installed.find((h) => h.info.id === 'claude') ?? installed[0];
   const repos = createRepos();
-  const registry = createRegistry([claude, ...extra], repos);
+  const registry = createRegistry([...installed, ...extra], repos);
 
   // A team can be named before its config.json is written (the launcher
   // announces before the spawn that creates it); the feed below picks it up.
@@ -386,7 +408,7 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
 
   const openTarget = (gen: number, target: SessionTarget | undefined): Feed =>
     // With nothing to show yet, what forms next is a Claude Code team.
-    (registry.find(target?.session ?? '') ?? claude).open(target, fencedSink(live, gen, () => generation), {
+    (registry.find(target?.session ?? '') ?? fallback).open(target, fencedSink(live, gen, () => generation), {
       marker: target && markers.get(target.key),
       onTarget: ({ team, session }) => {
         if (gen !== generation) return;

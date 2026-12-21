@@ -15,6 +15,8 @@ const FIXTURES = path.resolve(process.cwd(), 'fixtures');
 const ENTRY = fileURLToPath(new URL('./index.ts', import.meta.url));
 const FAKE_ENTRY = fileURLToPath(new URL('./harness/fake-server.testkit.ts', import.meta.url));
 const TSX = fileURLToPath(new URL('../../node_modules/.bin/tsx', import.meta.url));
+// A folder that never exists, so no test reads this machine's own ~/.cursor.
+const NO_CURSOR = path.join(os.tmpdir(), 'team8-ai-tests-no-cursor-home');
 
 const TEAM = 'session-98b0b4a7';
 const LEAD_SESSION = '98b0b4a7-3206-455b-aaf6-a5a81ad1e283';
@@ -159,7 +161,7 @@ async function writeTeamConfig(dir: string, team: string, leadSessionId: string,
 }
 
 async function boot(claudeHome: string, extra: string[] = [], team: string | null = TEAM, entry = ENTRY): Promise<string> {
-  const args = [TSX, entry, '--claude-home', claudeHome, ...(team ? ['--team', team] : []), '--port', '0', ...extra];
+  const args = [TSX, entry, '--claude-home', claudeHome, '--cursor-home', NO_CURSOR, ...(team ? ['--team', team] : []), '--port', '0', ...extra];
   const proc = spawn(process.execPath, args, {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -1195,7 +1197,7 @@ describe('which team a console boots onto', () => {
     const before = await fs.readFile(log, 'utf8');
 
     const code = await new Promise<number | null>((resolve) => {
-      const args = [TSX, ENTRY, '--claude-home', home, '--team', TEAM, '--port', new URL(url).port];
+      const args = [TSX, ENTRY, '--claude-home', home, '--cursor-home', NO_CURSOR, '--team', TEAM, '--port', new URL(url).port];
       spawn(process.execPath, args, { stdio: 'ignore' }).on('exit', resolve);
     });
 
@@ -1458,7 +1460,7 @@ describe('which team a console boots onto', () => {
     await fs.writeFile(path.join(dir, 'team8-ai'), 'not a directory');
 
     const code = await new Promise<number | null>((resolve) => {
-      spawn(process.execPath, [TSX, ENTRY, '--claude-home', dir, '--port', '0'], { stdio: 'ignore' }).on('exit', resolve);
+      spawn(process.execPath, [TSX, ENTRY, '--claude-home', dir, '--cursor-home', NO_CURSOR, '--port', '0'], { stdio: 'ignore' }).on('exit', resolve);
     });
 
     expect(code).toBe(1);

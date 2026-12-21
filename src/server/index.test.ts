@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseArgs, fencedSink, DEFAULT_PORT } from './index';
+import { parseArgs, fencedSink, harnessesFor, DEFAULT_PORT } from './index';
 import type { EventKind, StoredEvent, Store } from './store';
 
 let dir: string;
@@ -70,6 +70,12 @@ describe('parseArgs', () => {
     expect([cli.command, cli.session, cli.json, cli.since]).toEqual(['measure', 'sid1', true, '2026-09-30T08:00:00Z']);
     expect(parseArgs([]).json).toBe(false);
   });
+
+  it('reads where Cursor keeps its sessions, ~/.cursor unless told', () => {
+    expect(parseArgs([]).cursorHome).toBe(path.join(os.homedir(), '.cursor'));
+    expect(parseArgs(['--cursor-home', '/tmp/c']).cursorHome).toBe('/tmp/c');
+    expect(parseArgs(['--cursor-home=/tmp/d']).cursorHome).toBe('/tmp/d');
+  });
 });
 
 describe('fencedSink', () => {
@@ -133,5 +139,20 @@ describe('--session', () => {
 
   it('is absent when nothing named one', () => {
     expect(parseArgs([]).session).toBeUndefined();
+  });
+});
+
+describe('harnessesFor', () => {
+  const cli = parseArgs(['--claude-home', '/c', '--cursor-home', '/u']);
+  const ids = (exists: (d: string) => boolean) => harnessesFor(cli, exists).map((h) => h.info.id);
+
+  it('registers each harness whose home exists, Claude Code first', () => {
+    expect(ids(() => true)).toEqual(['claude', 'cursor']);
+    expect(ids((d) => d === '/u')).toEqual(['cursor']);
+    expect(ids((d) => d === '/c')).toEqual(['claude']);
+  });
+
+  it('keeps Claude Code when neither exists, so a fresh machine behaves as before', () => {
+    expect(ids(() => false)).toEqual(['claude']);
   });
 });
