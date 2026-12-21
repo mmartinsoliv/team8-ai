@@ -42,6 +42,35 @@ export function removeCursorHooks(file: Record<string, unknown>): Record<string,
   return { ...file, hooks };
 }
 
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Whether any event of the file holds one of team8-ai's entries. */
+function holdsOurs(file: Record<string, unknown>): boolean {
+  return Object.values((file.hooks ?? {}) as Record<string, unknown>).some((entries) => Array.isArray(entries) && entries.some(ours));
+}
+
+/**
+ * Entries of other tools whose command holds "://". Cursor 2026.12 ignores
+ * every hook of a hooks.json holding one, so they are named, and left as they are.
+ */
+function linkEntries(file: Record<string, unknown>): string[] {
+  return Object.entries((file.hooks ?? {}) as Record<string, unknown>).flatMap(([event, entries]) =>
+    Array.isArray(entries)
+      ? entries.flatMap((e) => (!ours(e) && typeof (e as Entry)?.command === 'string' && ((e as Entry).command as string).includes('://') ? [`  ${event}: ${(e as Entry).command as string}`] : []))
+      : [],
+  );
+}
+
+function linkWarning(file: Record<string, unknown>, hooksPath: string): string[] {
+  const found = linkEntries(file);
+  if (found.length === 0) return [];
+  return [
+    `Cursor ignores this whole file, team8-ai's entries included, while any command in it holds "://". These are not team8-ai's, so they stay as they are; change them in ${hooksPath} for any hook in it to run:`,
+    ...found,
+    '',
+  ];
+}
+
 export async function runCursorSetup(opts: {
   hooksPath: string; port: number; confirm: boolean; uninstall: boolean; restartScript: string; hasCli: () => Promise<boolean>;
 }): Promise<string> {
@@ -56,25 +85,42 @@ export async function runCursorSetup(opts: {
   }
   let current: Record<string, unknown> = {};
   if (text !== undefined) {
+    let parsed: unknown;
     try {
-      current = JSON.parse(text) as Record<string, unknown>;
+      parsed = JSON.parse(text);
     } catch {
       return `${opts.hooksPath} is not valid JSON; fix it first. Nothing was written.`;
     }
+    if (!isObject(parsed) || (parsed.hooks !== undefined && !isObject(parsed.hooks))) {
+      return `${opts.hooksPath} is not a hooks file (an object whose "hooks" is an object); fix it first. Nothing was written.`;
+    }
+    current = parsed;
+  }
+  if (opts.uninstall && !holdsOurs(current)) {
+    return `${text === undefined ? `There is no ${opts.hooksPath}` : `${opts.hooksPath} holds none of team8-ai's entries`}; nothing was written.`;
   }
   const next = opts.uninstall ? removeCursorHooks(current) : mergeCursorHooks(current, opts.port, opts.restartScript);
   const lines = opts.uninstall
     ? [`This removes team8-ai's entries (commands holding ${MARK}) from ${opts.hooksPath}; every other entry stays.`, '']
     : [`These entries go into ${opts.hooksPath}, beside the ones already there:`, '',
       JSON.stringify(Object.fromEntries(CURSOR_HOOK_EVENTS.map((e) => [e, [{ command: cursorHookCommand(opts.port, opts.restartScript), timeout: 5 }]])), null, 2), ''];
+  lines.push(...linkWarning(next, opts.hooksPath));
   if (!opts.confirm) {
     lines.push('nothing was written — re-run with --yes to apply.');
     return lines.join('\n');
   }
-  await fs.mkdir(path.dirname(opts.hooksPath), { recursive: true });
-  if (text !== undefined) await atomicWrite(path.join(path.dirname(opts.hooksPath), CURSOR_BACKUP_FILE), text);
+  const dir = path.dirname(opts.hooksPath);
+  const backup = path.join(dir, CURSOR_BACKUP_FILE);
+  await fs.mkdir(dir, { recursive: true });
+  // The backup is the file from before team8-ai: a rerun or an uninstall would
+  // otherwise replace it with one that already holds team8-ai's entries.
+  const keepBackup = holdsOurs(current) && (await fs.access(backup).then(() => true, () => false));
+  if (text !== undefined && !keepBackup) await atomicWrite(backup, text);
   await atomicWrite(opts.hooksPath, `${JSON.stringify(next, null, 2)}\n`);
-  const backedUp = text !== undefined ? ` A copy of the file as it was is in ${CURSOR_BACKUP_FILE} beside it.` : '';
+  const backedUp =
+    text === undefined ? '' : keepBackup
+      ? ` The copy from before team8-ai was installed stays in ${CURSOR_BACKUP_FILE} beside it.`
+      : ` A copy of the file as it was is in ${CURSOR_BACKUP_FILE} beside it.`;
   lines.push(`${opts.uninstall ? 'removed.' : 'written.'}${backedUp}`);
   return lines.join('\n');
 }
