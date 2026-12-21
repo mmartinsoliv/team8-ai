@@ -1,0 +1,22 @@
+{
+  "conversation_id": "00000000-0000-4000-8000-000000000001",
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "generation_id": "00000000-0000-4000-8000-0000000000a1",
+  "model": "composer-2.5",
+  "cursor_version": "2026.12.15-99da7c2",
+  "workspace_roots": [
+    "/work/app"
+  ],
+  "user_email": "user@example.com",
+  "transcript_path": "/home/u/.cursor/projects/work-app/agent-transcripts/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000001.jsonl",
+  "hook_event_name": "postToolUse",
+  "tool_name": "Shell",
+  "tool_input": {
+    "command": "echo probe-ok",
+    "cwd": "",
+    "timeout": 30000
+  },
+  "tool_use_id": "tool-1",
+  "tool_output": "{\"output\":\"probe-ok\\n\",\"exitCode\":0}",
+  "duration": 897.086
+}
