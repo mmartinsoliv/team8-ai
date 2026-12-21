@@ -63,6 +63,11 @@ export function harnessContract(name: string, open: () => Promise<HarnessWorld>)
       }
     };
 
+    it('offers messaging exactly when it declares the capability', () =>
+      inWorld(async (w) => {
+        expect(w.harness.messaging !== undefined).toBe(w.harness.info.capabilities.messaging);
+      }));
+
     it('lists nothing on an empty machine', () =>
       inWorld(async ({ harness }) => {
         expect(await harness.listLive('')).toMatchObject({ rows: [], running: 0 });

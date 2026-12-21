@@ -6,7 +6,7 @@ import type { Permits } from './control/permits';
 import type { Outbox } from './control/outbox';
 import type { HookHandlers } from './ingest/hooks';
 import type { StreamHub } from './stream';
-import { sendToInbox } from './control/mailbox';
+import type { Harness } from './harness/contract';
 import type { Brief, PastSession, TeamState, TranscriptLine } from '../shared/domain';
 import { PLUGIN_DIR } from './lifecycle';
 
@@ -35,6 +35,9 @@ export const UNSUPPORTED_MEDIA_BODY = {
   error: 'unsupported media type',
   message: 'content-type: application/json is required',
 };
+
+/** A teammate message route asked of a harness that has no messaging. */
+const UNSUPPORTED_BODY = { error: 'unsupported', message: 'this harness has no messaging' };
 
 export const BAD_SEGMENT_BODY = {
   error: 'bad request',
@@ -110,6 +113,8 @@ export interface HttpDeps {
   outbox: Outbox;
   /** The session on screen, whose lead the outbox serves. */
   leadSessionId?: () => string | undefined;
+  /** The messaging of the harness running the session on screen; none when it has none. */
+  messaging?: () => Harness['messaging'];
   hooks: HookHandlers;
   stream: StreamHub;
   state: () => TeamState;
@@ -526,6 +531,12 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
             json(res, 400, BAD_SEGMENT_BODY);
             return;
           }
+          // Every action here writes to an inbox: a harness without messaging has none.
+          const messaging = deps.messaging?.();
+          if (!messaging) {
+            json(res, 409, UNSUPPORTED_BODY);
+            return;
+          }
           const action = agentMatch[2];
           if (action === 'message') {
             const text = str(body.text);
@@ -548,7 +559,7 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
             // own model — but a message TO the lead stamped as the lead is
             // addressed from the recipient to itself, which is the one shape
             // that cannot mean anything.
-            const out = await sendToInbox(team(), name, {
+            const out = await messaging.send(team(), name, {
               text,
               summary: str(body.summary),
               from: name === leadName ? CONSOLE_SENDER : leadName,
@@ -560,7 +571,7 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
           if (action === 'respawn') {
             // There is no external respawn path; the lead has to do it, and the
             // card says so rather than pretending this is direct.
-            const out = await sendToInbox(team(), leadName, {
+            const out = await messaging.send(team(), leadName, {
               text: `Teammate ${name} needs respawning. Re-spawn it with the same role and prompt.`,
               summary: `respawn ${name}`,
               from: leadName,
@@ -569,7 +580,7 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
             json(res, 200, out);
             return;
           }
-          const out = await sendToInbox(team(), name, {
+          const out = await messaging.send(team(), name, {
             text: JSON.stringify({ type: 'shutdown_request', reason: action, from: leadName, timestamp }),
             summary: `${action} ${name}`,
             from: leadName,
@@ -584,6 +595,11 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
           const requestId = decodeSegment(planMatch[1]);
           if (requestId === null) {
             json(res, 400, BAD_SEGMENT_BODY);
+            return;
+          }
+          const messaging = deps.messaging?.();
+          if (!messaging) {
+            json(res, 409, UNSUPPORTED_BODY);
             return;
           }
           const approved = planMatch[2] === 'approve';
@@ -610,7 +626,7 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
             json(res, 400, BAD_SEGMENT_BODY);
             return;
           }
-          const out = await sendToInbox(team(), card.agent, {
+          const out = await messaging.send(team(), card.agent, {
             text: JSON.stringify({
               type: 'plan_approval_response',
               requestId,

@@ -19,7 +19,8 @@ import {
   READ_ONLY_BODY,
   type SelectTeamOutcome,
 } from './http';
-import { setTeamsRoot } from './control/mailbox';
+import { sendToInbox, setTeamsRoot } from './harness/claude/mailbox';
+import type { Harness } from './harness/contract';
 import type { InboxEntry } from '../shared/mailbox';
 import type { PastSession, TeamState } from '../shared/domain';
 
@@ -67,6 +68,8 @@ let scriptCalls: string[];
 let briefCalls: string[];
 /** What `/api/plan-task` can resolve, keyed by task number. A miss is no plan or no such task. */
 let planTasks: Record<number, string>;
+/** The messaging of the harness on screen; a test sets it to none to see the routes refuse. */
+let messaging: () => Harness['messaging'];
 
 
 async function boot(readOnly: boolean, webDist?: string): Promise<{ server: Server; url: string }> {
@@ -83,6 +86,7 @@ async function boot(readOnly: boolean, webDist?: string): Promise<{ server: Serv
   scriptCalls = [];
   briefCalls = [];
   planTasks = {};
+  messaging = () => ({ send: sendToInbox });
   hub = createStream(() => state, 50);
   const server = createHttpServer({
     permits,
@@ -93,6 +97,7 @@ async function boot(readOnly: boolean, webDist?: string): Promise<{ server: Serv
     state: () => state,
     readOnly,
     webDist,
+    messaging: () => messaging(),
     lineText: (agent: string, id: string) => lineTexts[`${agent}|${id}`],
     planTask: (n: number) => planTasks[n],
     workflowScript: (runId: string) => {
@@ -410,6 +415,19 @@ describe('control routes', () => {
       expect(entries[0].msg_id).toBe(msgId);
       expect(entries[0].from).toBe('team-lead');
       expect(entries[0].text).toBe('stand down');
+    } finally {
+      await shutdown(server);
+    }
+  });
+
+  it('answers 409 unsupported when the session on screen has no messaging', async () => {
+    const { server, url } = await boot(false);
+    messaging = () => undefined;
+    try {
+      const res = await post(`${url}/api/agents/probe-charlie/message`, { text: 'hi' });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: 'unsupported' });
+      await expect(fs.access(path.join(dir, TEAM, 'inboxes', 'probe-charlie.json'))).rejects.toThrow();
     } finally {
       await shutdown(server);
     }

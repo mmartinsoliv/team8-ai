@@ -16,7 +16,7 @@ import {
   FORBIDDEN_BODY,
   UNSUPPORTED_MEDIA_BODY,
 } from './http';
-import { sendToInbox, setTeamsRoot } from './control/mailbox';
+import { sendToInbox, setTeamsRoot } from './harness/claude/mailbox';
 import type { TeamState } from '../shared/domain';
 
 const TEAM = 'session-98b0b4a7';
@@ -55,6 +55,7 @@ async function boot(): Promise<{ server: Server; url: string }> {
     stream: hub,
     state: () => state,
     readOnly: false,
+    messaging: () => ({ send: sendToInbox }),
     listPast: () => Promise.resolve([]),
     selectTeam: (name: string) => {
       selectCalls.push(name);

@@ -7,6 +7,7 @@ import {
 import { startFileIngest, type FileIngest } from './files';
 import { claudeHooks } from './hooks';
 import { createLook, type ClaudeRoots } from './look';
+import { sendToInbox, setTeamsRoot } from './mailbox';
 
 export interface ClaudeOptions {
   home: string;
@@ -39,6 +40,8 @@ export function createClaudeHarness({ home, cwd }: ClaudeOptions): Harness {
     projects: path.join(home, 'projects'),
     tasks: path.join(home, 'tasks'),
   };
+  // The mailbox writes under the same teams folder the adapter reads.
+  setTeamsRoot(roots.teams);
   return {
     info: CLAUDE_INFO,
     hooks: claudeHooks,
@@ -86,5 +89,8 @@ export function createClaudeHarness({ home, cwd }: ClaudeOptions): Harness {
       return countRunning(facts) - (except !== undefined && facts.live.has(except) ? 1 : 0);
     },
     listPast: () => listPast(roots.projects, roots.sessions),
+    messaging: { send: (team, to, message) => sendToInbox(team, to, message) },
+    // `claude --resume` finds a session only from the folder it started in.
+    resume: (row) => `cd '${row.resumeFrom.replaceAll("'", `'\\''`)}' && claude --resume ${row.id}`,
   };
 }

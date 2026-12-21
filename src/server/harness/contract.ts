@@ -87,10 +87,7 @@ export interface Feed {
   close(): ResumeMarker;
 }
 
-/**
- * What the server asks of a coding agent it can show, its hooks included.
- * Messaging and the resume command join in the next task (#6).
- */
+/** What the server asks of a coding agent it can show: its hooks, its messaging and its resume command included. */
 export interface Harness {
   readonly info: HarnessInfo;
   /** Reads this harness's hooks and answers them in its own words. */
@@ -113,4 +110,10 @@ export interface Harness {
   open(target: SessionTarget | undefined, sink: EventSink, options?: OpenOptions): Feed;
   /** A run's script. `known` are the runs already shown: `runId` comes from the browser. */
   workflowScript?(session: string, runId: string, known: ReadonlySet<string>): Promise<WorkflowScript | null>;
+  /** Present exactly when `capabilities.messaging` is true: writes to a teammate's inbox. */
+  readonly messaging?: {
+    send(team: string, to: string, message: { text: string; summary?: string; from?: string }): Promise<unknown>;
+  };
+  /** The command that resumes an ended session in the harness's own terminal; none when it has no such command. */
+  resume?(row: PastSession): string;
 }

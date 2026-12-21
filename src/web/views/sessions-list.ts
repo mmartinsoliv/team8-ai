@@ -27,11 +27,6 @@ export function reposAcross(live: readonly SessionRow[], past: readonly PastSess
 /** No repository chosen matches every row; a session outside git matches none that was chosen. */
 export const matchesRepo = (row: { repo?: Repo }, key: string): boolean => key === '' || row.repo?.key === key;
 
-/** `claude --resume` finds a session only from the folder it started in. */
-export function resumeCommand(row: PastSession): string {
-  return `cd '${row.resumeFrom.replaceAll("'", `'\\''`)}' && claude --resume ${row.id}`;
-}
-
 export function ago(ms: number): string {
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return 'just now';

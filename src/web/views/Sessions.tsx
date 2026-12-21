@@ -8,7 +8,7 @@ import { folderBase } from '../chrome/TeamSelect';
 import { shortPath } from '../format';
 import type { SettingsStore } from '../state/useSettings';
 import { useSwitch, type SwitchOutcome } from '../state/useSwitch';
-import { ago, foldersAcross, liveOrder, matches, matchesRepo, reposAcross, resumeCommand } from './sessions-list';
+import { ago, foldersAcross, liveOrder, matches, matchesRepo, reposAcross } from './sessions-list';
 
 const PAGE = 50;
 const COPIED_MS = 2000;
@@ -326,7 +326,7 @@ export function Sessions({ live, here, now, appearance, build, onLeave }: Sessio
           {past.kind === 'ready' && ended.length === 0 && (
             <p style={{ ...QUIET, margin: 0, padding: '4px 10px' }}>no ended sessions on this machine</p>
           )}
-          {drawn.map((r) => row(r, '·', 'var(--color-neutral-700)', ago(now - r.endedAt), <CopyResume command={resumeCommand(r)} />))}
+          {drawn.map((r) => row(r, '·', 'var(--color-neutral-700)', ago(now - r.endedAt), r.resume ? <CopyResume command={r.resume} /> : null))}
           {endedRows.length > limit && (
             <button type="button" onClick={() => setLimit((n) => n + PAGE)} style={{ ...LINK, padding: '8px 10px' }}>
               {`show ${Math.min(PAGE, endedRows.length - limit)} more`}

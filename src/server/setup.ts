@@ -3,7 +3,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { LAUNCH_SCRIPT, RESTART_SCRIPT, HINT_SCRIPT, PLUGIN_DIR } from './lifecycle';
-import { atomicWrite } from './control/mailbox';
+import { atomicWrite } from './atomic-write';
 import { DEFAULT_PERMISSION_TIMEOUT_MS } from './ingest/hooks';
 import { readJsonSafe } from './watch/jsonfile';
 import { isOlderBuild } from './build-info';

@@ -118,7 +118,12 @@ export function createRegistry(harnesses: readonly Harness[], repos?: Pick<Repos
       };
     },
     async listPast() {
-      const answers = await askAll('list ended sessions', (h) => h.listPast());
+      // Each adapter annotates its own rows: only it knows how its sessions resume.
+      const answers = await askAll('list ended sessions', async (h) =>
+        (await h.listPast()).map((row) => {
+          const resume = h.resume?.(row);
+          return resume ? { ...row, resume } : row;
+        }));
       if (answers.every(({ value }) => value === undefined)) {
         throw new Error('no harness could list its ended sessions');
       }

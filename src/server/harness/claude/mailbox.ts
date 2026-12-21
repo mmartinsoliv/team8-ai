@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import lockfile from 'proper-lockfile';
-import { readJsonSafe } from '../watch/jsonfile';
-import type { InboxEntry } from '../../shared/mailbox';
-import type { TeamConfig } from '../../shared/roster';
+import { atomicWrite } from '../../atomic-write';
+import { readJsonSafe } from '../../watch/jsonfile';
+import type { InboxEntry } from '../../../shared/mailbox';
+import type { TeamConfig } from '../../../shared/roster';
 
 // The pinned sendToInbox signature carries no base directory, so the teams root
 // is module state — set once at startup and overridden by tests.
@@ -17,12 +18,6 @@ export function setTeamsRoot(root: string): void {
 
 export function getTeamsRoot(): string {
   return teamsRoot;
-}
-
-export async function atomicWrite(filePath: string, data: string): Promise<void> {
-  const tmp = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
-  await fs.writeFile(tmp, data, 'utf8');
-  await fs.rename(tmp, filePath);
 }
 
 async function colorOf(teamName: string, agent: string): Promise<string | undefined> {

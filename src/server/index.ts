@@ -6,7 +6,6 @@ import { project, transcriptHistory, transcriptLineText } from './project';
 import { createHookHandlers } from './ingest/hooks';
 import { createPermits } from './control/permits';
 import { createOutbox } from './control/outbox';
-import { setTeamsRoot } from './control/mailbox';
 import { createBriefs } from './brief';
 import { createStream, type StreamHub } from './stream';
 import { foldWorkflows, modeOf } from './workflow';
@@ -251,8 +250,6 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
     process.exit(1);
   }
 
-  // The mailbox still writes there itself, until messaging moves behind the adapter (#6).
-  setTeamsRoot(path.join(cli.claudeHome, 'teams'));
   const claude = createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd });
   const repos = createRepos();
   const registry = createRegistry([claude, ...extra], repos);
@@ -627,7 +624,7 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
     feed = openTarget(gen, target);
     // Answering before the history lands would return a console with no team name
     // — which is also what http.ts's team() reads, so a control request racing
-    // that window would throw inside sendToInbox's name guard.
+    // that window would throw inside the mailbox's name guard.
     await feed.load();
     await rehome(target.session, asked, tab);
     hub.publish();
@@ -738,10 +735,13 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
   };
 
   server.removeAllListeners('request');
+  /** The session on screen: a team's lead, or the session itself. */
+  const shownSession = () => (currentTeam ? leadSessionId : currentSession) ?? '';
   server.on('request', createHttpHandler({
     permits,
     outbox,
     leadSessionId: () => leadSessionId,
+    messaging: () => registry.find(shownSession())?.messaging,
     hooks: createHookHandlers({
       store: live,
       translatorFor: (harness) => registry.translatorFor(harness),

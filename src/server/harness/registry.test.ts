@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Repo } from '../../shared/domain';
+import type { PastSession, Repo } from '../../shared/domain';
 import { parseSessionKey } from '../../shared/harness';
 import type { Harness, Look, SessionTarget } from './contract';
 import { fakeHarness, fakeRecord, harnessContract, liveRow, pastRow } from './contract.testkit';
@@ -175,4 +175,12 @@ describe('the repository on a session', () => {
     const { rows } = await registry.listLive('');
     expect(rows.find((r) => r.id === 'codex__in')?.repo).toEqual(api);
   });
+});
+
+it('gives an ended session the resume command of the adapter that listed it, and none when the adapter has none', async () => {
+  const withResume = { ...fakeHarness([], [pastRow({ id: 'codex__a' })]), resume: (row: PastSession) => `resume ${row.id}` };
+  const without = { ...fakeHarness([], [pastRow({ id: 'codex__b', harness: 'codex' })]), info: { ...fakeHarness().info, id: 'cursor' as const } };
+  const past = await createRegistry([withResume, without]).listPast();
+  expect(past.find((r) => r.id === 'codex__a')?.resume).toBe('resume codex__a');
+  expect(past.find((r) => r.id === 'codex__b')?.resume).toBeUndefined();
 });
