@@ -197,7 +197,7 @@ describe('Tasks — left pane', () => {
   it('names the on-disk task directory and the locking rule in the footer', () => {
     renderTasks();
     const footer = screen.getByTestId('tasks-footer');
-    expect(within(footer).getByText('~/.claude/tasks/session-98b0b4a7/')).toBeTruthy();
+    expect(within(footer).getByText('the shared task list of team session-98b0b4a7')).toBeTruthy();
     expect(
       within(footer).getByText('claiming is file-locked · completing a task unblocks its dependents · cards move when the file does'),
     ).toBeTruthy();

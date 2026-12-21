@@ -526,7 +526,7 @@ export function Tasks({
         </>}
 
         <div data-testid="tasks-footer" style={FOOTER}>
-          <span>{`~/.claude/tasks/${teamName}/`}</span>
+          <span>{`the shared task list of team ${teamName}`}</span>
           <span style={{ flex: 1 }} />
           <span>claiming is file-locked · completing a task unblocks its dependents · cards move when the file does</span>
         </div>
