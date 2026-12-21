@@ -76,6 +76,13 @@ describe('parseArgs', () => {
     expect(parseArgs(['--cursor-home', '/tmp/c']).cursorHome).toBe('/tmp/c');
     expect(parseArgs(['--cursor-home=/tmp/d']).cursorHome).toBe('/tmp/d');
   });
+
+  it('reads which harness setup is for, Claude Code unless told, and the console command', () => {
+    expect(parseArgs(['setup']).harness).toBe('claude');
+    expect(parseArgs(['setup', '--harness', 'cursor']).harness).toBe('cursor');
+    expect(parseArgs(['uninstall', '--harness=cursor']).harness).toBe('cursor');
+    expect(parseArgs(['console']).command).toBe('console');
+  });
 });
 
 describe('fencedSink', () => {

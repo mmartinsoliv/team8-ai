@@ -1,3 +1,4 @@
+import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,6 +16,9 @@ import { createPlanReader } from './plan';
 import { installedVersion, readBuildInfo, withInstalled } from './build-info';
 import { recordPathFor, writeConsoleRecord } from './console-record';
 import { checkClaudeVersion, readClaudeVersion, runSetup } from './setup';
+import { runCursorSetup } from './setup-cursor';
+import { runConsole } from './console-cmd';
+import { PLUGIN_DIR, RESTART_SCRIPT } from './lifecycle';
 import { logError, logInfo } from './log';
 import { runMeasure } from './measure/cli';
 import { createClaudeHarness } from './harness/claude';
@@ -54,7 +58,9 @@ export const SECONDARY_IDLE_MS = 30_000;
 export const IDLE_EXIT_TICKS = 10;
 
 export interface Cli {
-  command: 'run' | 'setup' | 'uninstall' | 'measure';
+  command: 'run' | 'setup' | 'uninstall' | 'measure' | 'console';
+  /** setup and uninstall: which harness's hooks. */
+  harness: 'claude' | 'cursor';
   port: number;
   readOnly: boolean;
   confirm: boolean;
@@ -85,6 +91,7 @@ export interface Cli {
 
 export function parseArgs(argv: string[]): Cli {
   let command: Cli['command'] = 'run';
+  let harness: Cli['harness'] = 'claude';
   let port = DEFAULT_PORT;
   let readOnly = false;
   let confirm = false;
@@ -105,7 +112,9 @@ export function parseArgs(argv: string[]): Cli {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === 'setup' || arg === 'uninstall' || arg === 'measure') command = arg;
+    if (arg === 'setup' || arg === 'uninstall' || arg === 'measure' || arg === 'console') command = arg;
+    else if (arg === '--harness') harness = argv[++i] === 'cursor' ? 'cursor' : 'claude';
+    else if (arg.startsWith('--harness=')) harness = arg.slice('--harness='.length) === 'cursor' ? 'cursor' : 'claude';
     else if (arg === '--read-only') readOnly = true;
     else if (arg === '--yes') confirm = true;
     else if (arg === '--cwd') cwd = argv[++i];
@@ -128,6 +137,7 @@ export function parseArgs(argv: string[]): Cli {
 
   return {
     command,
+    harness,
     port,
     readOnly,
     confirm,
@@ -232,6 +242,36 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
       return 1;
     }
     return runMeasure({ claudeHome: cli.claudeHome, sessionId: cli.session, json: cli.json, since: cli.since }, (text) => console.log(text));
+  }
+
+  if ((cli.command === 'setup' || cli.command === 'uninstall') && cli.harness === 'cursor') {
+    console.log(
+      await runCursorSetup({
+        hooksPath: path.join(cli.cursorHome, 'hooks.json'),
+        port: cli.port,
+        confirm: cli.confirm,
+        uninstall: cli.command === 'uninstall',
+        restartScript: RESTART_SCRIPT,
+        hasCli: () => new Promise((resolve) => execFile('cursor-agent', ['--version'], (err) => resolve(!err))),
+      }),
+    );
+    return 0;
+  }
+
+  if (cli.command === 'console') {
+    const server = path.join(PLUGIN_DIR, 'dist', 'server', 'index.js');
+    return runConsole({
+      port: cli.port,
+      isUp: async () => {
+        try {
+          return (await fetch(`http://127.0.0.1:${cli.port}/health`, { signal: AbortSignal.timeout(1000) })).status > 0;
+        } catch {
+          return false;
+        }
+      },
+      start: () => spawn(process.execPath, [server, '--port', String(cli.port)], { detached: true, stdio: 'ignore' }).unref(),
+      open: (url) => spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { detached: true, stdio: 'ignore' }).unref(),
+    });
   }
 
   if (cli.command === 'setup' || cli.command === 'uninstall') {
