@@ -141,6 +141,11 @@ describe('a payload from another harness', () => {
     expect(isForeign({ harness: 5 })).toBe(false);
     expect(isForeign({})).toBe(false);
   });
+  it('reads a Cursor payload as foreign, since Cursor loads Claude Code hooks and plugins', () => {
+    expect(isForeign({ cursor_version: '2026.12.15-99da7c2', hook_event_name: 'preToolUse' })).toBe(true);
+    expect(isForeign({ cursor_version: 5 })).toBe(false);
+    expect(claudeHooks.translate('hook', { cursor_version: '2026.12.15', hook_event_name: 'postToolUse', session_id: 's' }, 'lead')).toBeUndefined();
+  });
 });
 
 describe('answering a Claude Code hook', () => {
