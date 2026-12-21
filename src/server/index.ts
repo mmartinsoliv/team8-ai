@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -281,8 +281,11 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
 
   if (cli.command === 'console') {
     const server = path.join(PLUGIN_DIR, 'dist', 'server', 'index.js');
+    // The same log the plugin's launcher appends the server's output to.
+    const logPath = path.join(cli.claudeHome, 'team8-ai.log');
     return runConsole({
       port: cli.port,
+      logPath,
       isUp: async () => {
         try {
           const res = await fetch(`http://127.0.0.1:${cli.port}/health`, { signal: AbortSignal.timeout(1000) });
@@ -291,7 +294,11 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
           return false;
         }
       },
-      start: () => spawn(process.execPath, consoleStartArgs(cli, server), { detached: true, stdio: 'ignore' }).unref(),
+      start: () => {
+        mkdirSync(path.dirname(logPath), { recursive: true });
+        const out = openSync(logPath, 'a');
+        spawn(process.execPath, consoleStartArgs(cli, server), { detached: true, stdio: ['ignore', out, out] }).unref();
+      },
       open: (url) => spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { detached: true, stdio: 'ignore' }).unref(),
     });
   }
