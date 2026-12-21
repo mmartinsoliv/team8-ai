@@ -21,10 +21,22 @@ describe('the Cursor translator', () => {
     });
   });
 
+  it('files each event under the name the console reads an agent’s lifecycle by', () => {
+    const t = createCursorHooks(createJournal());
+    const names = Object.fromEntries(
+      ['sessionStart', 'beforeSubmitPrompt', 'preToolUse', 'postToolUse', 'postToolUseFailure', 'afterAgentResponse', 'stop', 'sessionEnd']
+        .map((n) => [n, (t.translate('hook', hook(n), 'team-lead') as { name: string }).name]),
+    );
+    expect(names).toEqual({
+      sessionStart: 'SessionStart', beforeSubmitPrompt: 'UserPromptSubmit', preToolUse: 'PreToolUse', postToolUse: 'PostToolUse',
+      postToolUseFailure: 'PostToolUseFailure', afterAgentResponse: 'afterAgentResponse', stop: 'Stop', sessionEnd: 'SessionEnd',
+    });
+  });
+
   it('carries the session key, the lead, the tool and the prompt', () => {
     const t = createCursorHooks(createJournal());
     expect(t.translate('hook', hook('postToolUse'), 'team-lead')).toEqual({
-      route: 'hook', kind: 'tool-done', name: 'postToolUse', agent: 'team-lead', scoped: false, session: MAIN,
+      route: 'hook', kind: 'tool-done', name: 'PostToolUse', agent: 'team-lead', scoped: false, session: MAIN,
       tool: 'Shell', input: { command: 'echo probe-ok', cwd: '', timeout: 30000 }, text: undefined,
       transcript: expect.stringContaining('.jsonl'),
     });

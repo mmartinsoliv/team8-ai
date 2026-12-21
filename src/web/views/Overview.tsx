@@ -49,6 +49,7 @@ function BriefPanel({
   now: number;
   readOnly: boolean;
 }) {
+  const { cost } = useCapabilities();
   const [hover, setHover] = useState(false);
   const pending = brief?.pending ?? false;
   // The panel's own honesty check: the team has moved since this was written, so
@@ -174,7 +175,7 @@ function BriefPanel({
         </span>
         <span data-testid="brief-cost" style={{ flex: 'none' }}>
           {brief
-            ? `${formatTokens(brief.usage.in)} in · ${formatTokens(brief.usage.out)} out · ${costLabel(brief.usage.costUsd)} per run · rewrites itself when the team moves`
+            ? `${formatTokens(brief.usage.in)} in · ${formatTokens(brief.usage.out)} out · ${cost ? `${costLabel(brief.usage.costUsd)} per run · ` : ''}rewrites itself when the team moves`
             : 'rewrites itself when the team moves'}
         </span>
       </div>
@@ -267,6 +268,7 @@ function AgentRow({
   isFocused: boolean;
   onOpen: (name: string) => void;
 }) {
+  const { cost } = useCapabilities();
   const [hover, setHover] = useState(false);
   const { agent } = row;
   const status = AGENT_STATUS[agent.status];
@@ -404,7 +406,8 @@ function AgentRow({
           <div style={{ width: `${pct}%`, height: '100%', background: 'var(--color-accent-600)' }} />
         </div>
         <span style={{ fontSize: '9.5px', color: 'var(--color-neutral-600)' }}>
-          <Elapsed startedAt={agent.startedAt} /> · {costLabel(agent.costUsd)}
+          <Elapsed startedAt={agent.startedAt} />
+          {cost && ` · ${costLabel(agent.costUsd)}`}
         </span>
       </div>
     </div>
