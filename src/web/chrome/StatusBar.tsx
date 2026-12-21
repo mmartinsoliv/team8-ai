@@ -78,6 +78,7 @@ export function StatusBar({
   hasSubagents = false, dimmed,
 }: StatusBarProps) {
   const capabilities = useCapabilities();
+  const elapsed = formatElapsed(now - state.startedAt);
   const done = state.tasks.filter((t) => t.state === 'completed').length;
   // Team context occupancy — what the meter has always looked like it meant.
   // It used to divide the CUMULATIVE token total by a capacity, which pins it
@@ -136,9 +137,14 @@ export function StatusBar({
           </span>,
         ]
       : []),
-    <span key="tasks" style={{ color: 'var(--color-neutral-600)', ...METRIC }}>
-      {`${done}/${state.tasks.length} tasks`}
-    </span>,
+    // A harness with no task list has no count to give, not a count of 0/0.
+    ...(capabilities.tasks
+      ? [
+          <span key="tasks" style={{ color: 'var(--color-neutral-600)', ...METRIC }}>
+            {`${done}/${state.tasks.length} tasks`}
+          </span>,
+        ]
+      : []),
     <span key="windows" style={{ color: 'var(--color-neutral-600)', ...METRIC }}>
       {`${state.agents.length} ctx`}
     </span>,
@@ -172,9 +178,7 @@ export function StatusBar({
     // One chip, not two: the sixth switcher pill costs ~65px, and splitting the
     // run of the session across two children spends a gap the bar no longer has.
     <span key="spend" style={{ color: 'var(--color-neutral-500)', ...METRIC }}>
-      {capabilities.cost
-        ? `${formatElapsed(now - state.startedAt)} · ${formatCost(state.totalCostUsd)} api-equiv`
-        : `${formatElapsed(now - state.startedAt)} · cost not reported`}
+      {`${elapsed} · ${capabilities.cost ? `${formatCost(state.totalCostUsd)} api-equiv` : 'cost not reported'}`}
     </span>,
   ];
 

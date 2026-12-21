@@ -71,8 +71,16 @@ it.each(['team', 'solo'] as const)("draws the %s figures under Claude Code's cap
   expect(screen.queryByText(/not reported/)).toBeNull();
 });
 
-it('says not reported for a harness with tokens but no spend, rather than a zero bill', () => {
+it('names spend, not tokens, as missing for a harness with tokens but no spend', () => {
   usageUnder({ ...CLAUDE_CAPABILITIES, cost: false }, 'team');
-  expect(screen.getByTestId('usage-not-reported')).toBeTruthy();
+  expect(screen.getByText('Spend: not reported by this harness')).toBeTruthy();
+  expect(screen.queryByText('Token usage: not reported by this harness')).toBeNull();
   expect(screen.queryByTestId('usage')).toBeNull();
+});
+
+it('names tokens as missing for a harness with spend but no tokens', () => {
+  usageUnder({ ...CLAUDE_CAPABILITIES, tokenUsage: false }, 'solo');
+  expect(screen.getByText('Token usage: not reported by this harness')).toBeTruthy();
+  expect(screen.queryByText('Spend: not reported by this harness')).toBeNull();
+  expect(screen.queryByTestId('usage-solo')).toBeNull();
 });

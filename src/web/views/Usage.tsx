@@ -25,7 +25,7 @@ export type UsageProps =
  * What a harness that reports no tokens or no spend gets instead of the figures:
  * every one of them would read zero, and zero is a claim the harness never made.
  */
-function NotReported() {
+function NotReported({ missing }: { missing: 'tokens' | 'spend' }) {
   return (
     <div
       data-testid="usage-not-reported"
@@ -34,7 +34,9 @@ function NotReported() {
     >
       <div style={PANEL}>
         <div style={PANEL_HEAD}>
-          <span style={PANEL_TITLE}>Token usage: not reported by this harness</span>
+          <span style={PANEL_TITLE}>
+            {missing === 'tokens' ? 'Token usage: not reported by this harness' : 'Spend: not reported by this harness'}
+          </span>
         </div>
         <span style={PANEL_CAPTION}>Nothing here is zero: the harness does not say.</span>
       </div>
@@ -44,7 +46,10 @@ function NotReported() {
 
 export function Usage(props: UsageProps) {
   const { tokenUsage, cost } = useCapabilities();
-  if (!tokenUsage || !cost) return <NotReported />;
+  // The figures below carry spend in nearly every cell, so either gap hides them
+  // all; the title names the one the harness actually leaves out.
+  if (!tokenUsage) return <NotReported missing="tokens" />;
+  if (!cost) return <NotReported missing="spend" />;
   if (props.mode === 'team') {
     return (
       <UsageTeam

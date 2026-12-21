@@ -573,3 +573,11 @@ it('reads spend and tokens as not reported, never zero, when the harness says no
   expect(screen.getByText(/\$[\d.,]+[kM]? api-equiv/)).toBeTruthy();
   expect(screen.queryByText(/not reported/)).toBeNull();
 });
+
+it('draws no task count for a harness without a task list, and the count for Claude Code', () => {
+  barUnder(MINIMAL_CAPABILITIES);
+  expect(screen.queryByText(/\d+\/\d+ tasks$/)).toBeNull();
+  cleanup();
+  barUnder(CLAUDE_CAPABILITIES);
+  expect(screen.getByText(/^\d+\/\d+ tasks$/)).toBeTruthy();
+});

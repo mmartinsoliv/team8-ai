@@ -173,6 +173,10 @@ describe('Wall', () => {
     const lead = screen.getAllByTestId('wall-column')[0];
     expect(within(lead).queryByRole('textbox')).toBeNull();
     expect(screen.queryByTestId('composer-input')).toBeNull();
+    // The slot still says why it is empty, as every other column's does.
+    const strip = within(lead).getByTestId('wall-read-only');
+    expect(strip.textContent).toBe('read-only');
+    expect(strip.getAttribute('title')).toBe('this harness takes no messages');
   });
 
   // The other half of the same rule: a column with no composer has to say why
