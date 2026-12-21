@@ -15,6 +15,22 @@ const KINDS: Record<string, HookKind> = {
   postToolUseFailure: 'tool-done',
 };
 
+/**
+ * The names the console's log keys an agent's lifecycle on (`Stop` idles it,
+ * `SessionEnd` is no work of its own, `PreToolUse`/`PostToolUse` frame its
+ * current tool). Under Cursor's own names a lead never went idle: every one of
+ * its hooks, its turn's end and its session's end included, read as work.
+ */
+const NAMES: Record<string, string> = {
+  sessionStart: 'SessionStart',
+  sessionEnd: 'SessionEnd',
+  beforeSubmitPrompt: 'UserPromptSubmit',
+  preToolUse: 'PreToolUse',
+  postToolUse: 'PostToolUse',
+  postToolUseFailure: 'PostToolUseFailure',
+  stop: 'Stop',
+};
+
 /** Cursor versions are dates, `YYYY.MM.DD-<build>`; one that does not parse is not called old. */
 export function isOlderCursor(version: string): boolean {
   const m = /^(\d{4})\.(\d{2})\.(\d{2})/.exec(version);
@@ -55,7 +71,7 @@ export function createCursorHooks(
       return {
         route: 'hook',
         kind: KINDS[name] ?? 'other',
-        name,
+        name: NAMES[name] ?? name,
         agent: parent ? id : leadName,
         scoped: parent !== undefined,
         session: sessionKey('cursor', parent ?? id),

@@ -5,8 +5,12 @@ export interface ToolResult { key: string; name: string; output?: string; error?
 export interface TurnUsage { input: number; output: number; cacheRead: number; cacheWrite: number; at: number }
 export interface SessionJournal {
   id: string;
+  /** Its first hook while the console ran: the earliest it is known to exist when no sessionStart was seen. */
+  firstSeen: number;
   started?: number;
   ended?: number;
+  /** Its last turn's stop, until a prompt or a tool call opens another. */
+  turnEnded?: number;
   lastSeen: number;
   folder?: string;
   model?: string;
@@ -43,7 +47,7 @@ export function createJournal(): Journal {
       }
       let j = sessions.get(id);
       if (!j) {
-        j = { id, lastSeen: now, results: [], usage: [] };
+        j = { id, firstSeen: now, lastSeen: now, results: [], usage: [] };
         sessions.set(id, j);
       }
       j.lastSeen = now;
@@ -51,7 +55,12 @@ export function createJournal(): Journal {
       const roots = Array.isArray(b.workspace_roots) ? b.workspace_roots : [];
       j.folder = str(roots[0]) ?? str(b.cwd) ?? j.folder;
       const event = str(b.hook_event_name);
+      if (event === 'stop') j.turnEnded = now;
+      else if (event === 'beforeSubmitPrompt' || event === 'preToolUse' || event === 'postToolUse' || event === 'postToolUseFailure') {
+        j.turnEnded = undefined;
+      }
       if (event === 'sessionStart') {
+        j.turnEnded = undefined;
         j.started = now;
         j.ended = undefined;
       } else if (event === 'sessionEnd') {
