@@ -16,10 +16,12 @@ const ours = (e: unknown) => typeof (e as Entry)?.command === 'string' && ((e as
 
 /**
  * POSTs the payload and always answers `{}` with exit 0: a console that is down
- * costs a refused connection, and a failed POST brings it back.
+ * costs a refused connection, and a failed POST brings it back. The URL has no
+ * scheme (curl defaults to http): Cursor 2026.12 ignores every hook in a
+ * hooks.json where any command holds "://".
  */
 export function cursorHookCommand(port: number, restartScript: string): string {
-  return `curl -sS -m 2 -X POST -H 'content-type: application/json' --data-binary @- 'http://127.0.0.1:${port}/hook${MARK}' >/dev/null 2>&1 || OCTO_PORT=${port} ${quote(restartScript)} >/dev/null 2>&1; printf '{}'`;
+  return `curl -sS -m 2 -X POST -H 'content-type: application/json' --data-binary @- '127.0.0.1:${port}/hook${MARK}' >/dev/null 2>&1 || OCTO_PORT=${port} ${quote(restartScript)} >/dev/null 2>&1; printf '{}'`;
 }
 
 export function mergeCursorHooks(file: Record<string, unknown>, port: number, restartScript: string): Record<string, unknown> {
@@ -72,6 +74,7 @@ export async function runCursorSetup(opts: {
   await fs.mkdir(path.dirname(opts.hooksPath), { recursive: true });
   if (text !== undefined) await atomicWrite(path.join(path.dirname(opts.hooksPath), CURSOR_BACKUP_FILE), text);
   await atomicWrite(opts.hooksPath, `${JSON.stringify(next, null, 2)}\n`);
-  lines.push(opts.uninstall ? 'removed.' : `written. A copy of the file as it was is in ${CURSOR_BACKUP_FILE} beside it.`);
+  const backedUp = text !== undefined ? ` A copy of the file as it was is in ${CURSOR_BACKUP_FILE} beside it.` : '';
+  lines.push(`${opts.uninstall ? 'removed.' : 'written.'}${backedUp}`);
   return lines.join('\n');
 }

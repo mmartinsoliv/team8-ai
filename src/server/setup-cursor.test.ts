@@ -32,10 +32,14 @@ const opts = (over: Partial<Parameters<typeof runCursorSetup>[0]> = {}) => ({
 describe('the hook command', () => {
   it('posts to the Cursor route, always exits 0 and always answers {}', () => {
     const cmd = cursorHookCommand(4823, RESTART);
-    expect(cmd).toContain('http://127.0.0.1:4823/hook?harness=cursor');
+    expect(cmd).toContain("'127.0.0.1:4823/hook?harness=cursor'");
     expect(cmd).toContain('-m 2');
     expect(cmd).toContain(`'${RESTART}'`);
     expect(cmd.endsWith("printf '{}'")).toBe(true);
+  });
+
+  it('holds no "://", which makes Cursor drop the whole hooks file it sits in', () => {
+    expect(cursorHookCommand(4823, RESTART)).not.toContain('://');
   });
 
   it('observes only, and never sits in a permission path', () => {
