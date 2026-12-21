@@ -11,9 +11,9 @@ pr: <url, at close>
 - spec rounds with the user: 1
 
 ## Plan
-- plan: <pending>
-- tasks: <pending>
-- estimate: <pending>
+- plan: written by the lead · self-review fixes: 3 (a statusline fixture that computed its own expectation; a vague registry test made exact; the `shown()` helper's place named so a closure cannot read it before it exists)
+- tasks: 8 · tracks: 1 · waves: 1 · peak: 1 at once · mode: <pending the Mode ask>
+- estimate: ≈$13.80 (3.97 + 1.75 + 1.15 + 1.75 + 1.15 + 1.75 + 1.15 + 1.15)
 
 ## Run
 <filled at close>
