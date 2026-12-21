@@ -11,9 +11,9 @@ pr: <url, at close>
 - spec rounds with the user: 1 (4 scope/approach questions, 3 design sections, spec approved first time)
 
 ## Plan
-- plan: written by the lead · self-review fixes: <n>
-- tasks: <n> · tracks: <n> · waves: <n> · peak: <n> at once · mode: <mode> — <who> — <reason>
-- estimate: ≈$<total>
+- plan: written by the lead · self-review fixes: 5 (ToolResult.at required; subagent discovery on every read; stray import in the contract test; usage record never without a model; spec wording on where tokens land)
+- tasks: 9 · tracks: 3 · waves: 2 · peak: 2 at once · mode: subagents — the user's choice, as recommended — one serial line with B beside A
+- estimate: ≈$21.00
 
 ## Run
 - executors: <name> · <model> · <effort> · track <X> · wave <n>

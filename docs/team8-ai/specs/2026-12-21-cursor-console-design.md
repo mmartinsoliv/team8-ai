@@ -107,7 +107,9 @@ already calls `feed.activity(agent)` after each hook, and the feed merges the jo
   the first JSONL tool call of the same session that has none and the same key: the tool name and its main argument
   (Shell: command; Read, Write, Edit: path or file_path; Grep: pattern; Task: description). Any other tool joins by
   name, in order. A result with no matching call waits until the next read and is dropped when the session ends;
-- tokens: from stop and afterAgentResponse, as `message.usage` on the last assistant record of that turn;
+- tokens: from stop and afterAgentResponse (one entry per `generation_id`, since both report the same turn), as an
+  assistant record of their own carrying `message.usage` and the session's model, since records already in the store
+  cannot change;
 - a payload whose `transcript_path` is under `subagents/` is filed under the parent session, as that subagent.
 
 Tool results and tokens exist only for what happened while the console ran. The usage view says so for Cursor.
