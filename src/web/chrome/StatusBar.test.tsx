@@ -2,7 +2,9 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { FIXTURE_NOW, sampleTeamState } from '../test/state-fixture';
+import { FIXTURE_NOW, MINIMAL_CAPABILITIES, sampleTeamState } from '../test/state-fixture';
+import { CLAUDE_CAPABILITIES, type Capabilities } from '../../shared/harness';
+import { CapabilitiesContext } from '../state/useCapabilities';
 import { MOVIE_THEMES } from '../../shared/cast';
 import { buildCast } from '../../shared/cast';
 import type { Subagent } from '../../shared/domain';
@@ -528,4 +530,46 @@ it('names the repository of the session on screen, and nothing outside git', () 
   cleanup();
   barWith(rows.map((r) => ({ ...r, repo: undefined })));
   expect(screen.queryByTestId('status-repo')).toBeNull();
+});
+
+function barUnder(capabilities: Capabilities, solo = false) {
+  render(
+    <CapabilitiesContext.Provider value={capabilities}>
+      <StatusBar
+        state={sampleTeamState()}
+        view="wall"
+        onViewChange={vi.fn()}
+        now={FIXTURE_NOW}
+        teamsOpen={false}
+        onTeamsOpenChange={vi.fn()}
+        onSelectRun={vi.fn()}
+        appearance={APPEARANCE}
+        solo={solo}
+      />
+    </CapabilitiesContext.Provider>,
+  );
+  return within(screen.getByRole('tablist')).getAllByRole('tab').map((t) => t.textContent);
+}
+
+it("offers exactly today's tabs under Claude Code's capabilities", () => {
+  expect(barUnder(CLAUDE_CAPABILITIES)).toEqual(['wall', 'overview', 'comms', 'tasks', 'trace', 'grid', 'usage']);
+  cleanup();
+  expect(barUnder(CLAUDE_CAPABILITIES, true)).toEqual(['stream', 'overview', 'tasks', 'usage']);
+});
+
+it('offers no comms tab without messaging and no tasks tab without a task list', () => {
+  expect(barUnder(MINIMAL_CAPABILITIES)).toEqual(['wall', 'overview', 'trace', 'grid', 'usage']);
+  cleanup();
+  expect(barUnder(MINIMAL_CAPABILITIES, true)).toEqual(['stream', 'overview', 'usage']);
+});
+
+it('reads spend and tokens as not reported, never zero, when the harness says nothing', () => {
+  barUnder(MINIMAL_CAPABILITIES);
+  expect(screen.getByText(/cost not reported/)).toBeTruthy();
+  expect(screen.getByText('tokens not reported')).toBeTruthy();
+  expect(screen.queryByText(/api-equiv/)).toBeNull();
+  cleanup();
+  barUnder(CLAUDE_CAPABILITIES);
+  expect(screen.getByText(/\$[\d.,]+[kM]? api-equiv/)).toBeTruthy();
+  expect(screen.queryByText(/not reported/)).toBeNull();
 });

@@ -10,7 +10,7 @@ import type {
   TeamState,
 } from '../../shared/domain';
 import type { TokenSplit } from '../../shared/cost';
-import type { HarnessInfo } from '../../shared/harness';
+import { CLAUDE_CAPABILITIES, type Capabilities, type HarnessInfo } from '../../shared/harness';
 
 const OPUS = { contextLimit: 1_000_000, compactAt: 967_000 };
 const HAIKU = { contextLimit: 200_000, compactAt: 167_000 };
@@ -108,12 +108,15 @@ export const SAMPLE_HARNESSES: HarnessInfo[] = [
   {
     id: 'claude',
     label: 'claude',
-    capabilities: {
-      teams: true, workflows: true, messaging: true, approvals: true, tasks: true,
-      tokenUsage: true, cost: true, exactTimestamps: true, brief: true,
-    },
+    capabilities: CLAUDE_CAPABILITIES,
   },
 ];
+
+/** A harness that reports and offers almost nothing: the other end of the range from Claude Code. */
+export const MINIMAL_CAPABILITIES: Capabilities = {
+  teams: false, workflows: false, messaging: false, approvals: false, tasks: false,
+  tokenUsage: false, cost: false, exactTimestamps: false, brief: false,
+};
 
 export function sampleTeamState(): TeamState {
   const agents: Agent[] = config.members.map((m) => {

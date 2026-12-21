@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { HarnessInfo } from '../../../shared/harness';
+import { CLAUDE_CAPABILITIES, type HarnessInfo } from '../../../shared/harness';
 import type { Harness } from '../contract';
 import {
   listLive, listPast, readSessions, sessionProjectDir, workflowScriptOf, type SessionFacts,
@@ -18,10 +18,7 @@ export interface ClaudeOptions {
 export const CLAUDE_INFO: HarnessInfo = {
   id: 'claude',
   label: 'claude',
-  capabilities: {
-    teams: true, workflows: true, messaging: true, approvals: true, tasks: true,
-    tokenUsage: true, cost: true, exactTimestamps: true, brief: true,
-  },
+  capabilities: CLAUDE_CAPABILITIES,
 };
 
 /**

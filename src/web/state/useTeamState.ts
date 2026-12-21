@@ -1,5 +1,6 @@
 import { createContext, useCallback, useEffect, useRef, useState } from 'react';
 import type { Agent, Diff, TeamState, TranscriptLine, ViewId } from '../../shared/domain';
+import type { Capabilities } from '../../shared/harness';
 import { postJson } from '../api';
 import type { SwitchOutcome } from './useSwitch';
 
@@ -34,6 +35,11 @@ export function soloViews(hasSubagents: boolean): readonly ViewId[] {
 /** `plan` rides second, after the stream or wall, while the lead has a plan on the frame. */
 export function withPlan(views: readonly ViewId[], hasPlan: boolean): readonly ViewId[] {
   return hasPlan ? [views[0], 'plan', ...views.slice(1)] : views;
+}
+
+/** The views a session offers, given what its harness supports. `comms` needs messaging; `tasks` needs a task list. */
+export function withCapabilities(views: readonly ViewId[], caps: Capabilities): readonly ViewId[] {
+  return views.filter((v) => (v !== 'comms' || caps.messaging) && (v !== 'tasks' || caps.tasks));
 }
 
 /** Every id a URL may carry, whatever mode the session turns out to be in. */

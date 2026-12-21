@@ -4,7 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Diff, SessionRow } from '../shared/domain';
 import { App } from './App';
 import { MockEventSource, installMockEventSource } from './test/mockEventSource';
-import { FIXTURE_NOW, sampleSessions, sampleTeamState } from './test/state-fixture';
+import {
+  FIXTURE_NOW, MINIMAL_CAPABILITIES, SAMPLE_HARNESSES, sampleSessions, sampleTeamState,
+} from './test/state-fixture';
 import { FOLDER_SETTINGS_KEY, SETTINGS_KEY } from './state/useSettings';
 import { THEMES } from './themes';
 
@@ -380,6 +382,44 @@ it('opens the comms view straight from the URL and keeps it there', () => {
   expect(screen.getByTestId('comms')).toBeTruthy();
   expect(screen.getByRole('tab', { name: 'comms' }).getAttribute('aria-selected')).toBe('true');
   expect(window.location.search).toContain('view=comms');
+});
+
+/** A team on a harness that offers almost nothing, as the frame would carry it. */
+function minimalFrame() {
+  return {
+    ...sampleTeamState(),
+    harness: 'codex' as const,
+    harnesses: [...SAMPLE_HARNESSES, { id: 'codex' as const, label: 'codex', capabilities: MINIMAL_CAPABILITIES }],
+  };
+}
+
+it('offers no comms or tasks tab for a harness without messaging or a task list', () => {
+  render(<App />);
+  act(() => MockEventSource.last().emit('snapshot', minimalFrame()));
+  const tabs = within(screen.getByRole('tablist')).getAllByRole('tab').map((t) => t.textContent);
+  expect(tabs).toEqual(['wall', 'overview', 'trace', 'grid', 'usage']);
+});
+
+it("offers exactly today's tabs on Claude Code's frame", () => {
+  render(<App />);
+  act(() => MockEventSource.last().emit('snapshot', sampleTeamState()));
+  const tabs = within(screen.getByRole('tablist')).getAllByRole('tab').map((t) => t.textContent);
+  expect(tabs).toEqual(['wall', 'overview', 'comms', 'tasks', 'trace', 'grid', 'usage']);
+});
+
+it('draws the wall for a ?view=comms or ?view=tasks the harness on screen cannot offer', () => {
+  window.history.replaceState(null, '', '/?view=comms');
+  render(<App />);
+  act(() => MockEventSource.last().emit('snapshot', minimalFrame()));
+  expect(screen.queryByTestId('comms')).toBeNull();
+  expect(screen.getByTestId('wall')).toBeTruthy();
+  expect(screen.getByRole('tab', { name: 'wall' }).getAttribute('aria-selected')).toBe('true');
+  cleanup();
+  window.history.replaceState(null, '', '/?view=tasks');
+  render(<App />);
+  act(() => MockEventSource.last().emit('snapshot', minimalFrame()));
+  expect(screen.queryByTestId('tasks')).toBeNull();
+  expect(screen.getByTestId('wall')).toBeTruthy();
 });
 
 it('hands the wall the agent whose thread was open — one store, not six screens', () => {

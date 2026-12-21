@@ -5,6 +5,8 @@ import { FIXTURE_NOW, fixtureAgents } from '../agents.fixture';
 import { buildCast } from '../../shared/cast';
 import { CastContext } from '../state/useCast';
 import type { Task } from '../../shared/domain';
+import { CapabilitiesContext } from '../state/useCapabilities';
+import { MINIMAL_CAPABILITIES } from '../test/state-fixture';
 import { Wall, taskListSummary } from './Wall';
 
 afterEach(cleanup);
@@ -160,6 +162,17 @@ describe('Wall', () => {
     expect(inputs).toHaveLength(1);
     const lead = screen.getAllByTestId('wall-column')[0];
     expect(within(lead).getByTestId('composer-input')).toBeTruthy();
+  });
+
+  it("gives the lead's column no composer for a harness the console cannot message", () => {
+    render(
+      <CapabilitiesContext.Provider value={MINIMAL_CAPABILITIES}>
+        <Wall agents={agents} focused="probe-alpha" onFocus={vi.fn()} now={FIXTURE_NOW} />
+      </CapabilitiesContext.Provider>,
+    );
+    const lead = screen.getAllByTestId('wall-column')[0];
+    expect(within(lead).queryByRole('textbox')).toBeNull();
+    expect(screen.queryByTestId('composer-input')).toBeNull();
   });
 
   // The other half of the same rule: a column with no composer has to say why

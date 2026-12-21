@@ -16,6 +16,7 @@ import { PendingQuestionsContext } from './components/Composer';
 import { DiffModal } from './components/DiffModal';
 import { StopContext } from './components/StopButton';
 import { CastContext } from './state/useCast';
+import { CapabilitiesContext, capabilitiesOf } from './state/useCapabilities';
 import { HarnessesContext } from './state/useHarnesses';
 import { useKeyboard } from './state/useKeyboard';
 import { SettingsContext, useSettings } from './state/useSettings';
@@ -96,8 +97,17 @@ export function App() {
   // mounting a view with no tab above it.
   const hasSubagents = Object.values(state?.subagents ?? {}).some((list) => list.length > 0);
   const offersTrace = !solo || hasSubagents;
+  // What the harness on screen supports. A view it lacks (comms without
+  // messaging, tasks without a task list) left in the URL falls back like an
+  // absent trace does.
+  const capabilities = capabilitiesOf(state?.harnesses, state?.harness);
   const view =
-    (store.view === 'trace' && !offersTrace) || (store.view === 'plan' && !state?.plan) ? 'wall' : store.view;
+    (store.view === 'trace' && !offersTrace) ||
+    (store.view === 'plan' && !state?.plan) ||
+    (store.view === 'comms' && !capabilities.messaging) ||
+    (store.view === 'tasks' && !capabilities.tasks)
+      ? 'wall'
+      : store.view;
   // Lives here, not in the view, so switching away from usage and back does
   // not restart the sampler — the same reason widths and hidden sessions live
   // above the views that read them.
@@ -343,6 +353,7 @@ export function App() {
     return (
       <>
         <HarnessesContext.Provider value={state.harnesses ?? NO_HARNESSES}>
+        <CapabilitiesContext.Provider value={capabilities}>
         <SwitchContext.Provider value={switchState}>
           <div className="console" style={appearance.vars} data-motion={appearance.settings.motion ? 'on' : 'off'}>
             <Sessions
@@ -355,6 +366,7 @@ export function App() {
             />
           </div>
         </SwitchContext.Provider>
+        </CapabilitiesContext.Provider>
         </HarnessesContext.Provider>
         {splash}
       </>
@@ -377,6 +389,7 @@ export function App() {
     return (
       <>
       <HarnessesContext.Provider value={state.harnesses ?? NO_HARNESSES}>
+      <CapabilitiesContext.Provider value={capabilities}>
       <SettingsContext.Provider value={appearance.settings}>
       <WatchContext.Provider value={watchState}>
       <SwitchContext.Provider value={switchState}>
@@ -412,6 +425,7 @@ export function App() {
       </SwitchContext.Provider>
       </WatchContext.Provider>
       </SettingsContext.Provider>
+      </CapabilitiesContext.Provider>
       </HarnessesContext.Provider>
       {splash}
       </>
@@ -421,6 +435,7 @@ export function App() {
   return (
     <>
     <HarnessesContext.Provider value={state.harnesses ?? NO_HARNESSES}>
+    <CapabilitiesContext.Provider value={capabilities}>
     <StopContext.Provider value={stopControl}>
     <SettingsContext.Provider value={appearance.settings}>
     <CastContext.Provider value={cast}>
@@ -613,6 +628,7 @@ export function App() {
     </CastContext.Provider>
     </SettingsContext.Provider>
     </StopContext.Provider>
+    </CapabilitiesContext.Provider>
     </HarnessesContext.Provider>
     {splash}
     </>
