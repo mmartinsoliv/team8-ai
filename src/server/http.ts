@@ -6,7 +6,7 @@ import type { Permits } from './control/permits';
 import type { Outbox } from './control/outbox';
 import type { HookHandlers } from './ingest/hooks';
 import type { StreamHub } from './stream';
-import { sendToInbox } from './control/mailbox';
+import type { Harness } from './harness/contract';
 import type { Brief, PastSession, TeamState, TranscriptLine } from '../shared/domain';
 import { PLUGIN_DIR } from './lifecycle';
 
@@ -35,6 +35,9 @@ export const UNSUPPORTED_MEDIA_BODY = {
   error: 'unsupported media type',
   message: 'content-type: application/json is required',
 };
+
+/** A teammate message route asked of a harness that has no messaging. */
+const UNSUPPORTED_BODY = { error: 'unsupported', message: 'this harness has no messaging' };
 
 export const BAD_SEGMENT_BODY = {
   error: 'bad request',
@@ -110,6 +113,8 @@ export interface HttpDeps {
   outbox: Outbox;
   /** The session on screen, whose lead the outbox serves. */
   leadSessionId?: () => string | undefined;
+  /** The messaging of the harness running the session on screen; none when it has none. */
+  messaging?: () => Harness['messaging'];
   hooks: HookHandlers;
   stream: StreamHub;
   state: () => TeamState;
@@ -146,6 +151,8 @@ export interface HttpDeps {
    * brief for another would be answered from state nobody here holds.
    */
   generateBrief?: (sessionId: string) => Promise<Brief | null>;
+  /** False when the harness running the session on screen has no brief. */
+  briefEnabled?: () => boolean;
   /** Spec §5.4's shutdown action: `/api/shutdown`, which a newer build uses to replace this one. */
   onShutdown?: () => void;
   /** Directory holding the built web bundle (default: {@link DEFAULT_WEB_DIST}). */
@@ -380,6 +387,9 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
 
         if (method === 'POST' && (route === '/hook' || route === '/statusline' || route === '/substatus')) {
           const body = await readBody(req);
+          // Which harness's hook this is; none named is Claude Code's, so
+          // hooks installed before the query value existed keep working.
+          const harness = url.searchParams.get('harness') ?? undefined;
           // A PermissionRequest can hold this response for ten minutes. If the
           // hook's curl dies first, the socket closes with nothing written, and
           // the hold it was waiting on has to go with it.
@@ -389,10 +399,10 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
           });
           const out =
             route === '/hook'
-              ? await deps.hooks.hook(body, gone.signal)
+              ? await deps.hooks.hook(body, gone.signal, harness)
               : route === '/statusline'
-                ? await deps.hooks.statusline(body)
-                : await deps.hooks.substatus(body);
+                ? await deps.hooks.statusline(body, harness)
+                : await deps.hooks.substatus(body, harness);
           deps.stream.publish();
           json(res, out.status, out.body);
           return;
@@ -482,6 +492,10 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
             json(res, 400, BAD_SEGMENT_BODY);
             return;
           }
+          if (deps.briefEnabled && !deps.briefEnabled()) {
+            json(res, 409, { error: 'unsupported', message: 'this harness has no brief' });
+            return;
+          }
           const out = await deps.generateBrief(id);
           if (!out) {
             json(res, 404, { error: 'not found', message: `no session ${id} on this console` });
@@ -523,6 +537,12 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
             json(res, 400, BAD_SEGMENT_BODY);
             return;
           }
+          // Every action here writes to an inbox: a harness without messaging has none.
+          const messaging = deps.messaging?.();
+          if (!messaging) {
+            json(res, 409, UNSUPPORTED_BODY);
+            return;
+          }
           const action = agentMatch[2];
           if (action === 'message') {
             const text = str(body.text);
@@ -545,7 +565,7 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
             // own model — but a message TO the lead stamped as the lead is
             // addressed from the recipient to itself, which is the one shape
             // that cannot mean anything.
-            const out = await sendToInbox(team(), name, {
+            const out = await messaging.send(team(), name, {
               text,
               summary: str(body.summary),
               from: name === leadName ? CONSOLE_SENDER : leadName,
@@ -557,7 +577,7 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
           if (action === 'respawn') {
             // There is no external respawn path; the lead has to do it, and the
             // card says so rather than pretending this is direct.
-            const out = await sendToInbox(team(), leadName, {
+            const out = await messaging.send(team(), leadName, {
               text: `Teammate ${name} needs respawning. Re-spawn it with the same role and prompt.`,
               summary: `respawn ${name}`,
               from: leadName,
@@ -566,7 +586,7 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
             json(res, 200, out);
             return;
           }
-          const out = await sendToInbox(team(), name, {
+          const out = await messaging.send(team(), name, {
             text: JSON.stringify({ type: 'shutdown_request', reason: action, from: leadName, timestamp }),
             summary: `${action} ${name}`,
             from: leadName,
@@ -581,6 +601,11 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
           const requestId = decodeSegment(planMatch[1]);
           if (requestId === null) {
             json(res, 400, BAD_SEGMENT_BODY);
+            return;
+          }
+          const messaging = deps.messaging?.();
+          if (!messaging) {
+            json(res, 409, UNSUPPORTED_BODY);
             return;
           }
           const approved = planMatch[2] === 'approve';
@@ -607,7 +632,7 @@ export function createHttpHandler(deps: HttpDeps): http.RequestListener {
             json(res, 400, BAD_SEGMENT_BODY);
             return;
           }
-          const out = await sendToInbox(team(), card.agent, {
+          const out = await messaging.send(team(), card.agent, {
             text: JSON.stringify({
               type: 'plan_approval_response',
               requestId,

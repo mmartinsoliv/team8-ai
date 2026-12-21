@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AskQuestion, NeedsYouItem } from '../../shared/domain';
 import { fixtureAgents } from '../agents.fixture';
 import { Composer, PendingQuestionsContext } from '../components/Composer';
+import { CLAUDE_CAPABILITIES, type Capabilities } from '../../shared/harness';
+import { CapabilitiesContext } from '../state/useCapabilities';
+import { MINIMAL_CAPABILITIES } from '../test/state-fixture';
 import { QuestionModal } from './QuestionModal';
 
 const STORAGE: AskQuestion = {
@@ -477,5 +480,27 @@ describe('QuestionModal permission hold', () => {
     expect(button('deny').disabled).toBe(true);
     fireEvent.click(button('allow'));
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('QuestionModal under capabilities', () => {
+  const under = (capabilities: Capabilities) =>
+    render(
+      <CapabilitiesContext.Provider value={capabilities}>
+        <QuestionModal item={BASH} leadName="team-lead" readOnly={false} now={NOW} onCancel={() => {}} onDeclined={() => {}} />
+      </CapabilitiesContext.Provider>,
+    );
+
+  it('draws no allow or deny for a harness that holds no approvals', () => {
+    under(MINIMAL_CAPABILITIES);
+    expect(screen.queryByTestId('question-modal')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'allow' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'deny' })).toBeNull();
+  });
+
+  it("draws both under Claude Code's capabilities", () => {
+    under(CLAUDE_CAPABILITIES);
+    expect(screen.getByRole('button', { name: 'allow' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'deny' })).toBeTruthy();
   });
 });

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { PastSession } from '../../../shared/domain';
 import type { AgentUsageTotals, TranscriptPayload } from '../../project';
 import type { EventSink } from '../contract';
 import { harnessContract } from '../contract.testkit';
@@ -39,6 +40,11 @@ async function world() {
         message: { role: 'assistant', content: [{ type: 'text', text }] },
       })}\n`,
     strange: `${JSON.stringify({ type: 'from-a-later-version', payload: { a: 1 } })}\n`,
+    hookSamples: {
+      permission: { hook_event_name: 'PermissionRequest', session_id: 's1', tool_name: 'Bash', tool_input: { command: 'ls' } },
+      prompt: { hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'hi' },
+      foreign: { hook_event_name: 'PermissionRequest', harness: 'cursor', session_id: 'x' },
+    },
     write: (id: string, raw: string) =>
       fs.appendFile(path.join(projects, CWD.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`), raw),
     close: () => fs.rm(dir, { recursive: true, force: true }),
@@ -335,5 +341,23 @@ it('keeps counting the spend from before a reopen', async () => {
     }
   } finally {
     await w.close();
+  }
+});
+
+it('builds the command that resumes an ended session from the folder it started in', () => {
+  const claude = createClaudeHarness({ home: '/nowhere' });
+  expect(claude.resume?.({ id: 'x', resumeFrom: "/code/it's here" } as PastSession)).toBe("cd '/code/it'\\''s here' && claude --resume x");
+});
+
+it('sends a teammate message through the mailbox it was built with', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'claude-home-'));
+  try {
+    await fs.mkdir(path.join(home, 'teams', 'team-a'), { recursive: true });
+    const claude = createClaudeHarness({ home });
+    const { msgId } = (await claude.messaging!.send('team-a', 'probe', { text: 'hi' })) as { msgId: string };
+    const inbox = JSON.parse(await fs.readFile(path.join(home, 'teams', 'team-a', 'inboxes', 'probe.json'), 'utf8'));
+    expect(inbox[0]).toMatchObject({ text: 'hi', msg_id: msgId });
+  } finally {
+    await fs.rm(home, { recursive: true, force: true });
   }
 });

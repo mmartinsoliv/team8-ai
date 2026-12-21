@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { AskQuestion, NeedsYouItem } from '../../shared/domain';
 import { DECLINE_MESSAGE } from '../../shared/transcript';
 import { postJson } from '../api';
+import { useCapabilities } from '../state/useCapabilities';
 import { useCast } from '../state/useCast';
 import {
   answerText,
@@ -94,7 +95,10 @@ function notOurs(e: globalThis.KeyboardEvent, dialog: HTMLElement | null): boole
 }
 
 export function QuestionModal({ item, readOnly, now, ...rest }: QuestionModalProps) {
-  if (!item) return null;
+  // The modal exists to answer a held request; a harness that holds none gets
+  // no buttons. The card stays in the NEEDS YOU lists, which have none of their own.
+  const { approvals } = useCapabilities();
+  if (!item || !approvals) return null;
   // Keyed by the call, so the next question never inherits this one's answers.
   if (!item.questions?.length) return <Permit key={item.id} item={item} readOnly={readOnly} now={now} onCancel={rest.onCancel} />;
   return <Asking key={item.id} item={item} questions={item.questions} {...rest} />;

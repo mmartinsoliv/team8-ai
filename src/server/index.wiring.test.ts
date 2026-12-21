@@ -4,7 +4,7 @@ import { constants, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { agentNameFrom } from './ingest/hooks';
+import { agentNameFrom } from './harness/claude/hooks';
 import { agentOfTranscript, TAIL_POLL_MS } from './harness/claude/files';
 import { FOLLOW_INTERVAL_MS, IDLE_EXIT_TICKS, folderOfShown } from './index';
 import { FAKE_AGENT, fakeRecord } from './harness/fake.testkit';
@@ -374,6 +374,28 @@ describe('push -> pull wiring', () => {
     },
     20_000,
   );
+
+  it('stores a Claude-shaped hook that names no harness or harness=claude, and drops one for a harness nobody registered', async () => {
+    home = await layout();
+    const url = await boot(home);
+    const log = path.join(home, 'team8-ai', 'logs', `${TEAM}.jsonl`);
+    const stored = async (text: string) =>
+      (await fs.readFile(log, 'utf8')).split('\n').filter((l) => l.includes('"kind":"hook"') && l.includes(text)).length;
+    const send = (query: string, prompt: string) =>
+      fetch(`${url}/hook${query}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt }),
+      });
+
+    for (const [query, prompt] of [['', 'prompt-none'], ['?harness=claude', 'prompt-claude'], ['?harness=cursor', 'prompt-cursor']]) {
+      const res = await send(query, prompt);
+      expect([res.status, await res.json()]).toEqual([200, {}]);
+    }
+    expect(await stored('prompt-none')).toBe(1);
+    expect(await stored('prompt-claude')).toBe(1);
+    expect(await stored('prompt-cursor')).toBe(0);
+  }, 20_000);
 
   it(
     'gives a second tab its own read-only stream, and hands it the console once the console moves there',
@@ -830,6 +852,23 @@ describe('push -> pull wiring', () => {
       const after = await snapshot(url);
       expect(after.teamName).toBe(winner);
       expect(names(after)).toEqual(['team-lead', winner === TEAM_B ? AGENT_B : 'probe-echo'].sort());
+    },
+    20_000,
+  );
+
+  it(
+    'delivers a message to a teammate of a Claude session through its messaging',
+    async () => {
+      home = await layout();
+      const url = await boot(home);
+      const res = await fetch(`${url}/api/agents/${AGENT}/message`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'stand down' }),
+      });
+      expect(res.status).toBe(200);
+      const entries = JSON.parse(await fs.readFile(path.join(home, 'teams', TEAM, 'inboxes', `${AGENT}.json`), 'utf8')) as Array<{ text: string }>;
+      expect(entries.map((e) => e.text)).toEqual(['stand down']);
     },
     20_000,
   );
@@ -1768,6 +1807,24 @@ describe('which team a console boots onto', () => {
     await fs.appendFile(history, fakeRecord('said three'));
     expect((await selectSession(url, 'codex__demo')).status).toBe(200);
     expect(transcriptOf(await snapshot(url), FAKE_AGENT)).toEqual(['said one', 'said two', 'said late', 'said three']);
+  }, 30_000);
+
+  it('answers 409 unsupported to a brief request while a harness with no brief is on screen', async () => {
+    const dir = await emptyHome();
+    await fs.mkdir(path.join(dir, 'projects', SLUG), { recursive: true });
+    await liveSession(dir, SOLO_SESSION);
+    await fs.mkdir(path.join(dir, 'codex'), { recursive: true });
+    await fs.writeFile(path.join(dir, 'codex', 'demo.jsonl'), fakeRecord('said one'));
+    const url = await boot(dir, ['--session', SOLO_SESSION], null, FAKE_ENTRY);
+
+    expect((await selectSession(url, 'codex__demo')).status).toBe(200);
+    const res = await fetch(`${url}/api/sessions/codex__demo/brief`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: 'unsupported' });
   }, 30_000);
 
   it('gives a second tab a read-only view of a session of another harness', async () => {

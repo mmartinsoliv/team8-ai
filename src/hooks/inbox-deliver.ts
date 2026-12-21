@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import lockfile from 'proper-lockfile';
-import { atomicWrite } from '../server/control/mailbox';
+import { atomicWrite } from '../server/atomic-write';
 import { parseInboxEntry, type InboxEntry } from '../shared/mailbox';
 
 export interface HookInput { agent_id?: string; session_id?: string; transcript_path?: string }

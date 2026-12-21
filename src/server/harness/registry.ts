@@ -3,6 +3,7 @@ import { parseSessionKey, type HarnessId, type HarnessInfo } from '../../shared/
 import { logError } from '../log';
 import type { Repos } from '../repos';
 import type { Harness, Look, SessionTarget, TeamTarget } from './contract';
+import type { HookTranslator } from './hooks';
 
 /** `complete` is false when an adapter failed: the count is then a floor, not an answer. */
 export interface RunningCount { running: number; complete: boolean }
@@ -13,6 +14,8 @@ export interface Registry {
   readonly infos: HarnessInfo[];
   /** The adapter a session key belongs to. */
   find(session: string): Harness | undefined;
+  /** The translator for a hook route's `harness` value; none given means Claude Code, so hooks installed before the value existed keep working. */
+  translatorFor(harness: string | undefined): HookTranslator | undefined;
   /** `looks` has no entry for an adapter whose listing failed. */
   listLive(current: string): Promise<{ rows: SessionRow[]; looks: Looks } & RunningCount>;
   running(except?: string): Promise<RunningCount>;
@@ -67,6 +70,7 @@ export function createRegistry(harnesses: readonly Harness[], repos?: Pick<Repos
   return {
     infos: harnesses.map((h) => h.info),
     find,
+    translatorFor: (harness) => harnesses.find((h) => h.info.id === (harness ?? 'claude'))?.hooks,
     async initial(asked) {
       const own = asked.session && !asked.team ? find(asked.session) : undefined;
       for (const h of own ? [own] : harnesses) {
@@ -114,7 +118,12 @@ export function createRegistry(harnesses: readonly Harness[], repos?: Pick<Repos
       };
     },
     async listPast() {
-      const answers = await askAll('list ended sessions', (h) => h.listPast());
+      // Each adapter annotates its own rows: only it knows how its sessions resume.
+      const answers = await askAll('list ended sessions', async (h) =>
+        (await h.listPast()).map((row) => {
+          const resume = h.resume?.(row);
+          return resume ? { ...row, resume } : row;
+        }));
       if (answers.every(({ value }) => value === undefined)) {
         throw new Error('no harness could list its ended sessions');
       }

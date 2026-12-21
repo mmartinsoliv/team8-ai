@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { NeedsYouItem } from '../../shared/domain';
 import { fixtureAgents } from '../agents.fixture';
+import { CLAUDE_CAPABILITIES } from '../../shared/harness';
+import { CapabilitiesContext } from '../state/useCapabilities';
+import { MINIMAL_CAPABILITIES } from '../test/state-fixture';
 import { Composer, PendingQuestionsContext } from './Composer';
 
 const agents = fixtureAgents();
@@ -246,5 +249,26 @@ describe('Composer send acknowledgement', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(fetchMock.mock.calls[0][0]).toBe('/api/agents/probe-alpha/message');
+  });
+});
+
+describe('Composer under capabilities', () => {
+  it('renders nothing for a harness the console cannot message', () => {
+    const { container } = render(
+      <CapabilitiesContext.Provider value={MINIMAL_CAPABILITIES}>
+        <Composer agent={alpha} variant="wall" />
+      </CapabilitiesContext.Provider>,
+    );
+    expect(container.innerHTML).toBe('');
+    expect(screen.queryByTestId('composer-input')).toBeNull();
+  });
+
+  it("renders as today under Claude Code's capabilities", () => {
+    render(
+      <CapabilitiesContext.Provider value={CLAUDE_CAPABILITIES}>
+        <Composer agent={alpha} variant="wall" />
+      </CapabilitiesContext.Provider>,
+    );
+    expect(screen.getByTestId('composer-input')).toBeTruthy();
   });
 });

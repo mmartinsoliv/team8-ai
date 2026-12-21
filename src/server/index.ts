@@ -6,7 +6,6 @@ import { project, transcriptHistory, transcriptLineText } from './project';
 import { createHookHandlers } from './ingest/hooks';
 import { createPermits } from './control/permits';
 import { createOutbox } from './control/outbox';
-import { setTeamsRoot } from './control/mailbox';
 import { createBriefs } from './brief';
 import { createStream, type StreamHub } from './stream';
 import { foldWorkflows, modeOf } from './workflow';
@@ -251,8 +250,6 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
     process.exit(1);
   }
 
-  // The mailbox still writes there itself, until messaging moves behind the adapter (#6).
-  setTeamsRoot(path.join(cli.claudeHome, 'teams'));
   const claude = createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd });
   const repos = createRepos();
   const registry = createRegistry([claude, ...extra], repos);
@@ -271,7 +268,7 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
    * workflows, so mode and runs are layered on here rather than threaded
    * through it — one replay, one place where the two modes meet.
    */
-  const briefs = createBriefs({ publish: () => hub.publish() });
+  const briefs = createBriefs({ publish: () => hub.publish(), enabled: () => briefOn() });
   const plans = createPlanReader();
 
   // A switch is reading its target in, and the select routes answer 409 until
@@ -374,6 +371,10 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
   // boot by `--session`, and by selectSession below. Kept apart from
   // `currentTeam` so neither mode's no-op check can answer for the other.
   let currentSession = booted?.team ? '' : (leadSessionId ?? '');
+  /** The session on screen: a team's lead, or the session itself. */
+  const shownSession = () => (currentTeam ? leadSessionId : currentSession) ?? '';
+  /** Whether the session on screen has a brief; none on screen reads as Claude Code, as the browser does. */
+  const briefOn = () => registry.find(shownSession())?.info.capabilities.brief ?? true;
   // The picker's rows, as of the follower's last tick, and their JSON so a
   // tick that changed nothing publishes nothing.
   let liveRows: SessionRow[] | undefined;
@@ -627,7 +628,7 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
     feed = openTarget(gen, target);
     // Answering before the history lands would return a console with no team name
     // — which is also what http.ts's team() reads, so a control request racing
-    // that window would throw inside sendToInbox's name guard.
+    // that window would throw inside the mailbox's name guard.
     await feed.load();
     await rehome(target.session, asked, tab);
     hub.publish();
@@ -742,8 +743,11 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
     permits,
     outbox,
     leadSessionId: () => leadSessionId,
+    messaging: () => registry.find(shownSession())?.messaging,
+    briefEnabled: briefOn,
     hooks: createHookHandlers({
       store: live,
+      translatorFor: (harness) => registry.translatorFor(harness),
       permits,
       readOnly: cli.readOnly,
       leadSessionId: () => leadSessionId,
@@ -818,7 +822,7 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
     // below it showed the real name. A target that is not live has no row, so
     // its facts come off its own transcript.
     const mine = rows.find((r) => r.current);
-    const shown = (currentTeam ? leadSessionId : currentSession) ?? '';
+    const shown = shownSession();
     const facts = mine
       ? { sessionName: mine.title, branch: mine.branch, observedMode: mine.observedMode, plannedMode: mine.plannedMode }
       : ((await factsOf(shown, 1, looks.get(parseSessionKey(shown).harness))) ?? leadFacts);

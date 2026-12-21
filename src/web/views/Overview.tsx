@@ -8,6 +8,7 @@ import { AgentWork } from '../components/AgentWork';
 import { Elapsed, NowContext } from '../components/Elapsed';
 import { Portrait } from '../components/Portrait';
 import { StatusGlyph } from '../components/StatusGlyph';
+import { useCapabilities } from '../state/useCapabilities';
 import { useCast } from '../state/useCast';
 import { briefIsStale } from '../../shared/brief';
 import { briefAge, costLabel, elapsedLabel, formatTokens } from '../format';
@@ -430,6 +431,8 @@ export function Overview({
 }) {
   const roster = wallOrder(agents);
   const wallName = solo ? 'stream' : 'wall';
+  // A harness with no brief gets no panel, and so no way to ask for one.
+  const { brief: offersBrief } = useCapabilities();
 
   return (
     <NowContext value={now}>
@@ -447,14 +450,16 @@ export function Overview({
         }}
       >
         <div style={{ display: 'flex', gap: '10px', alignItems: 'stretch' }}>
-          <BriefPanel
-            brief={brief}
-            agents={roster}
-            tasks={tasks}
-            sessionId={sessionId}
-            now={now}
-            readOnly={readOnly}
-          />
+          {offersBrief && (
+            <BriefPanel
+              brief={brief}
+              agents={roster}
+              tasks={tasks}
+              sessionId={sessionId}
+              now={now}
+              readOnly={readOnly}
+            />
+          )}
           <WhereItStands
             roster={roster}
             tasks={tasks}

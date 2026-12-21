@@ -599,8 +599,10 @@ export interface PastSession {
   title: string;
   /** Where it last worked, as on {@link SessionRow}. */
   folder: string;
-  /** Where it started: `claude --resume` looks a session up by this folder. */
+  /** Where it started: a harness's resume command looks a session up by this folder. */
   resumeFrom: string;
+  /** What to type to resume it, as its harness spells it. Absent when the harness has no resume command. */
+  resume?: string;
   branch?: string;
   /** Absent when nothing is known, see whereOf. */
   repo?: Repo;

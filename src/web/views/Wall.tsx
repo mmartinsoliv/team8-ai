@@ -14,6 +14,7 @@ import { AGENT_STATUS, DORMANT_OPACITY, isDormant } from '../../shared/status';
 import { AgentWhere } from '../components/AgentWhere';
 import { AgentWork } from '../components/AgentWork';
 import { Composer, RosterContext } from '../components/Composer';
+import { useCapabilities } from '../state/useCapabilities';
 import { Elapsed, NowContext } from '../components/Elapsed';
 import { Portrait } from '../components/Portrait';
 import { StatusGlyph } from '../components/StatusGlyph';
@@ -143,6 +144,7 @@ const Column = memo(function Column({
   // Display only: focus, drag, mail and every route below still carry the real
   // name, which is the join key across the frame, the URL and the API.
   const display = useCast().asChar(agent.name).display;
+  const { messaging } = useCapabilities();
 
   const shadows: string[] = [];
   if (isLeadColumn) shadows.push('1px 0 0 var(--color-neutral-800)', '8px 0 18px rgba(0,0,0,.5)');
@@ -370,7 +372,7 @@ const Column = memo(function Column({
       {/* The console has one composer and it is the lead's, so every other
           column says so — an absent composer on its own reads as a column that
           somehow carries less, rather than as the routing rule it is. */}
-      {routed ? (
+      {routed && messaging ? (
         <Composer
           agent={agent}
           routed
@@ -385,7 +387,7 @@ const Column = memo(function Column({
       ) : (
         <div
           data-testid="wall-read-only"
-          title="one composer, in the lead's column · @ addresses any teammate"
+          title={messaging ? "one composer, in the lead's column · @ addresses any teammate" : 'this harness takes no messages'}
           style={{
             borderTop: '1px solid var(--color-neutral-900)',
             padding: '8px 12px',

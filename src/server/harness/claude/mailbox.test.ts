@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { sendToInbox, setTeamsRoot } from './mailbox';
-import type { InboxEntry } from '../../shared/mailbox';
+import type { InboxEntry } from '../../../shared/mailbox';
 
 const FIXTURES = path.resolve(process.cwd(), 'fixtures');
 const TEAM = 'session-98b0b4a7';

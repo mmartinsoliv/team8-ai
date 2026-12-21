@@ -6,6 +6,9 @@ import { buildCast } from '../../shared/cast';
 import { CastContext } from '../state/useCast';
 import type { Brief, MailMessage, NeedsYouItem, Task } from '../../shared/domain';
 import { briefSignature } from '../../shared/brief';
+import { CLAUDE_CAPABILITIES, type Capabilities } from '../../shared/harness';
+import { CapabilitiesContext } from '../state/useCapabilities';
+import { MINIMAL_CAPABILITIES } from '../test/state-fixture';
 import { Overview } from './Overview';
 
 afterEach(cleanup);
@@ -247,5 +250,40 @@ describe('an agent row', () => {
     const row = screen.getAllByTestId('overview-row')[1];
     expect(row.getAttribute('aria-current')).toBe('true');
     expect(row.style.background).toBe('var(--color-accent-900)');
+  });
+});
+
+describe('the brief under capabilities', () => {
+  const under = (capabilities: Capabilities) =>
+    render(
+      <CapabilitiesContext.Provider value={capabilities}>
+        <Overview
+          agents={agents}
+          tasks={tasks}
+          mail={mail}
+          needsYou={[]}
+          brief={brief}
+          sessionId="session-98b0b4a7"
+          startedAt={FIXTURE_NOW - 3_600_000}
+          focused={null}
+          onOpenWall={vi.fn()}
+          now={FIXTURE_NOW}
+          readOnly={false}
+        />
+      </CapabilitiesContext.Provider>,
+    );
+
+  it('draws no brief panel, and so nothing that asks for one, for a harness without a brief', () => {
+    under(MINIMAL_CAPABILITIES);
+    expect(screen.queryByTestId('brief')).toBeNull();
+    expect(screen.queryByTestId('brief-meta')).toBeNull();
+    expect(screen.queryByTitle(/POST \/api\/sessions\/:id\/brief/)).toBeNull();
+    expect(screen.getByTestId('where-it-stands')).toBeTruthy();
+  });
+
+  it("draws the brief panel under Claude Code's capabilities", () => {
+    under(CLAUDE_CAPABILITIES);
+    expect(screen.getByTestId('brief')).toBeTruthy();
+    expect(screen.getByTestId('brief-meta').getAttribute('title')).toContain('POST /api/sessions/:id/brief');
   });
 });

@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Repo } from '../../shared/domain';
+import type { PastSession, Repo } from '../../shared/domain';
 import { parseSessionKey } from '../../shared/harness';
 import type { Harness, Look, SessionTarget } from './contract';
 import { fakeHarness, fakeRecord, harnessContract, liveRow, pastRow } from './contract.testkit';
@@ -21,6 +21,11 @@ harnessContract('the fake adapter', async () => {
     ended: async () => (past.push(pastRow()), 'codex__past'),
     record: fakeRecord,
     strange: '{"kind":"from-a-later-version"}\n',
+    hookSamples: {
+      permission: { event: 'ask', session: 's1', tool: 'Bash', input: { command: 'ls' } },
+      prompt: { event: 'prompt', session: 's1', text: 'hi' },
+      foreign: { event: 'ask', harness: 'cursor' },
+    },
     write: (key, raw) => fs.appendFile(path.join(dir, `${parseSessionKey(key).id}.jsonl`), raw),
     close: () => fs.rm(dir, { recursive: true, force: true }),
   };
@@ -89,6 +94,16 @@ it('finds the adapter a session key names, and none for a harness it has no adap
   expect(registry.find('a')).toBe(claude);
   expect(registry.find('codex__a')).toBe(codex);
   expect(registry.find('cursor__a')).toBeUndefined();
+});
+
+it('finds the translator for a harness id, and Claude Code when none is named', () => {
+  const codex = fakeHarness();
+  // Its own translator, so finding the wrong adapter's shows.
+  const claude = { ...fakeHarness(), info: { ...fakeHarness().info, id: 'claude' as const }, hooks: { ...codex.hooks } };
+  const registry = createRegistry([codex, claude]);
+  expect(registry.translatorFor('codex')).toBe(codex.hooks);
+  expect(registry.translatorFor(undefined)).toBe(claude.hooks);
+  expect(registry.translatorFor('cursor')).toBeUndefined();
 });
 
 it('gives the look behind each listing, and none for an adapter that failed', async () => {
@@ -160,4 +175,12 @@ describe('the repository on a session', () => {
     const { rows } = await registry.listLive('');
     expect(rows.find((r) => r.id === 'codex__in')?.repo).toEqual(api);
   });
+});
+
+it('gives an ended session the resume command of the adapter that listed it, and none when the adapter has none', async () => {
+  const withResume = { ...fakeHarness([], [pastRow({ id: 'codex__a' })]), resume: (row: PastSession) => `resume ${row.id}` };
+  const without = { ...fakeHarness([], [pastRow({ id: 'codex__b', harness: 'codex' })]), info: { ...fakeHarness().info, id: 'cursor' as const } };
+  const past = await createRegistry([withResume, without]).listPast();
+  expect(past.find((r) => r.id === 'codex__a')?.resume).toBe('resume codex__a');
+  expect(past.find((r) => r.id === 'codex__b')?.resume).toBeUndefined();
 });

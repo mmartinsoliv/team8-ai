@@ -7,6 +7,7 @@ import { openStore, type Store } from './store';
 import { createPermits, type Permits } from './control/permits';
 import { createOutbox } from './control/outbox';
 import { createHookHandlers } from './ingest/hooks';
+import { claudeOnly } from './ingest/hooks.testkit';
 import { createStream, type StreamHub } from './stream';
 import {
   createHttpServer,
@@ -15,8 +16,9 @@ import {
   FORBIDDEN_BODY,
   UNSUPPORTED_MEDIA_BODY,
 } from './http';
-import { sendToInbox, setTeamsRoot } from './control/mailbox';
+import { sendToInbox, setTeamsRoot } from './harness/claude/mailbox';
 import type { TeamState } from '../shared/domain';
+import type { Harness } from './harness/contract';
 
 const TEAM = 'session-98b0b4a7';
 
@@ -44,16 +46,17 @@ function emptyState(): TeamState {
 
 let selectCalls: string[];
 
-async function boot(): Promise<{ server: Server; url: string }> {
+async function boot(messaging: () => Harness['messaging'] = () => ({ send: sendToInbox })): Promise<{ server: Server; url: string }> {
   hub = createStream(() => state, 50);
   selectCalls = [];
   const server = createHttpServer({
     permits,
     outbox: createOutbox(),
-    hooks: createHookHandlers({ store, permits }),
+    hooks: createHookHandlers({ store, permits, translatorFor: claudeOnly }),
     stream: hub,
     state: () => state,
     readOnly: false,
+    messaging,
     listPast: () => Promise.resolve([]),
     selectTeam: (name: string) => {
       selectCalls.push(name);
@@ -130,6 +133,23 @@ describe('hostile agent names on the control routes', () => {
     ['unicode name', 'probe%E2%80%A6alpha'],
     ['empty name', '%20'],
   ];
+
+  it('answers a hostile name 400 before 409 when the session on screen has no messaging', async () => {
+    const before = await tree(root);
+    const { server, url } = await boot(() => undefined);
+    try {
+      const res = await fetch(`${url}/api/agents/..%2F..%2F..%2Fsettings/message`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'pwned by a web page' }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual(BAD_SEGMENT_BODY);
+    } finally {
+      await shutdown(server);
+    }
+    expect(await tree(root)).toEqual(before);
+  });
 
   for (const [label, segment] of CASES) {
     it(`rejects a ${label} without writing anything`, async () => {

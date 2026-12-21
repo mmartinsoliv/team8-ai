@@ -2,6 +2,7 @@ import { createContext, useContext, useState, type KeyboardEvent } from 'react';
 import type { Agent, NeedsYouItem } from '../../shared/domain';
 import { AGENT_STATUS } from '../../shared/status';
 import { postJson } from '../api';
+import { useCapabilities } from '../state/useCapabilities';
 import { useCast } from '../state/useCast';
 
 interface Variant {
@@ -57,7 +58,14 @@ function routeState(a: Agent): string {
   return AGENT_STATUS[a.status].label;
 }
 
-export function Composer({
+type ComposerProps = Parameters<typeof ComposerBody>[0];
+
+/** Nothing to write in for a harness the console cannot message. */
+export function Composer(props: ComposerProps) {
+  return useCapabilities().messaging ? <ComposerBody {...props} /> : null;
+}
+
+function ComposerBody({
   agent,
   alsoTo,
   routed = false,

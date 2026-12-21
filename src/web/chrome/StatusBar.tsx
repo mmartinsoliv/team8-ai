@@ -2,7 +2,8 @@ import type { ReactElement } from 'react';
 import type { TeamState, ViewId } from '../../shared/domain';
 import type { SettingsStore } from '../state/useSettings';
 import { formatCost, formatElapsed, formatTokens, meterCells } from '../format';
-import { soloViews, VIEW_IDS, withPlan } from '../state/useTeamState';
+import { useCapabilities } from '../state/useCapabilities';
+import { soloViews, VIEW_IDS, withCapabilities, withPlan } from '../state/useTeamState';
 import { flattenSubagents } from '../../shared/subagents';
 import { Bar, METRIC } from './Bar';
 import { runOrder } from './RunSelect';
@@ -76,6 +77,8 @@ export function StatusBar({
   state, view, onViewChange, now, teamsOpen, onTeamsOpenChange, onSelectRun, appearance, solo,
   hasSubagents = false, dimmed,
 }: StatusBarProps) {
+  const capabilities = useCapabilities();
+  const elapsed = formatElapsed(now - state.startedAt);
   const done = state.tasks.filter((t) => t.state === 'completed').length;
   // Team context occupancy — what the meter has always looked like it meant.
   // It used to divide the CUMULATIVE token total by a capacity, which pins it
@@ -134,9 +137,14 @@ export function StatusBar({
           </span>,
         ]
       : []),
-    <span key="tasks" style={{ color: 'var(--color-neutral-600)', ...METRIC }}>
-      {`${done}/${state.tasks.length} tasks`}
-    </span>,
+    // A harness with no task list has no count to give, not a count of 0/0.
+    ...(capabilities.tasks
+      ? [
+          <span key="tasks" style={{ color: 'var(--color-neutral-600)', ...METRIC }}>
+            {`${done}/${state.tasks.length} tasks`}
+          </span>,
+        ]
+      : []),
     <span key="windows" style={{ color: 'var(--color-neutral-600)', ...METRIC }}>
       {`${state.agents.length} ctx`}
     </span>,
@@ -148,7 +156,8 @@ export function StatusBar({
         ]
       : []),
     <span key="tokens" style={{ color: 'var(--color-neutral-500)', ...METRIC }}>
-      {formatTokens(state.totalTokens)}
+      {/* A harness that reports no tokens has a total of nothing, not of zero. */}
+      {capabilities.tokenUsage ? formatTokens(state.totalTokens) : 'tokens not reported'}
     </span>,
     <span
       key="meter"
@@ -169,7 +178,7 @@ export function StatusBar({
     // One chip, not two: the sixth switcher pill costs ~65px, and splitting the
     // run of the session across two children spends a gap the bar no longer has.
     <span key="spend" style={{ color: 'var(--color-neutral-500)', ...METRIC }}>
-      {`${formatElapsed(now - state.startedAt)} · ${formatCost(state.totalCostUsd)} api-equiv`}
+      {`${elapsed} · ${capabilities.cost ? `${formatCost(state.totalCostUsd)} api-equiv` : 'cost not reported'}`}
     </span>,
   ];
 
@@ -215,7 +224,7 @@ export function StatusBar({
           )}
         </>
       }
-      views={withPlan(solo ? soloViews(hasSubagents) : VIEW_IDS, state.plan !== undefined)}
+      views={withCapabilities(withPlan(solo ? soloViews(hasSubagents) : VIEW_IDS, state.plan !== undefined), capabilities)}
       view={view}
       onViewChange={onViewChange}
       labelOf={solo ? (id) => (id === 'wall' ? 'stream' : id) : undefined}

@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { PastSession, SessionRow } from '../../shared/domain';
 import { parseSessionKey } from '../../shared/harness';
 import type { Harness, Look } from './contract';
+import type { HookKind, HookTranslator } from './hooks';
 
 export const liveRow = (over: Partial<SessionRow> = {}): SessionRow => ({
   id: 'codex__live', harness: 'codex', title: 'live', observedMode: 'solo', members: 1, folder: '/code/app', busy: false, current: false, ...over,
@@ -16,6 +17,25 @@ export const FAKE_AGENT = 'codex';
 export const fakeRecord = (text: string): string => `${JSON.stringify({ kind: 'say', text })}\n`;
 
 const FAKE_POLL_MS = 50;
+
+const FAKE_KINDS: Record<string, HookKind> = { ask: 'permission', prompt: 'prompt', end: 'session-end', done: 'tool-done' };
+const strOf = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+
+/** Not Claude Code's shape on purpose: `event`, `session`, `agent`, `tool`, `input`, `text`. */
+export const fakeHooks: HookTranslator = {
+  translate(route, payload, leadName) {
+    const b = payload !== null && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+    const harness = strOf(b.harness);
+    if (route !== 'hook' || (harness !== undefined && harness !== 'codex')) return undefined;
+    const event = strOf(b.event) ?? '';
+    const agent = strOf(b.agent);
+    return {
+      route: 'hook', kind: FAKE_KINDS[event] ?? 'other', name: event, agent: agent ?? leadName, scoped: agent !== undefined,
+      session: strOf(b.session), tool: strOf(b.tool), input: b.input, text: strOf(b.text),
+    };
+  },
+  answer: (_request, reply) => (reply.kind === 'permission' ? { verdict: reply.outcome.decision } : {}),
+};
 
 /** An adapter over two arrays, and `dir` for what its sessions said. Replace a method to make it fail. */
 export function fakeHarness(live: SessionRow[] = [], past: PastSession[] = [], dir = ''): Harness {
@@ -41,6 +61,7 @@ export function fakeHarness(live: SessionRow[] = [], past: PastSession[] = [], d
         tokenUsage: true, cost: false, exactTimestamps: true, brief: false,
       },
     },
+    hooks: fakeHooks,
     listLive: async (current) => ({ rows: live.map((r) => ({ ...r, current: r.id === current })), running: live.length, look }),
     running: async (except) => live.filter((r) => r.id !== except).length,
     listPast: async () => [...past],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PastSession, Repo, SessionRow } from '../../shared/domain';
-import { ago, foldersAcross, liveOrder, matches, matchesRepo, reposAcross, resumeCommand } from './sessions-list';
+import { ago, foldersAcross, liveOrder, matches, matchesRepo, reposAcross } from './sessions-list';
 
 const live = (over: Partial<SessionRow>): SessionRow => ({
   id: 'l1', harness: 'claude', title: 'live', observedMode: 'solo', members: 1, folder: '/code/octo', busy: false, current: false, ...over,
@@ -31,11 +31,6 @@ it('matches title, folder and branch, ignoring case', () => {
 it('lists every folder once, by name', () => {
   expect(foldersAcross([live({ folder: '/code/octo' })], [past({ folder: '/code/hatch' }), past({})]))
     .toEqual(['/code/hatch', '/code/octo']);
-});
-
-it('quotes the folder for a POSIX shell', () => {
-  expect(resumeCommand(past({ id: 'x', resumeFrom: "/code/it's here" })))
-    .toBe("cd '/code/it'\\''s here' && claude --resume x");
 });
 
 it('says how long ago in one unit', () => {

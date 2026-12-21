@@ -5,7 +5,7 @@ import type { TranscriptPayload } from '../project';
 import type { StoredEvent } from '../store';
 import type { EventSink, Harness, ResumeMarker } from './contract';
 
-export { fakeHarness, fakeRecord, liveRow, pastRow } from './fake.testkit';
+export { fakeHarness, fakeHooks, fakeRecord, liveRow, pastRow } from './fake.testkit';
 
 export interface HarnessWorld {
   harness: Harness;
@@ -18,6 +18,8 @@ export interface HarnessWorld {
   strange: string;
   /** Appends to a session's history exactly as given. */
   write(key: string, raw: string): Promise<void>;
+  /** Payloads in this harness's own shape; `foreign` is one that shows it belongs to another harness. */
+  hookSamples: { permission: unknown; prompt: unknown; foreign: unknown };
   close(): Promise<void>;
 }
 
@@ -60,6 +62,11 @@ export function harnessContract(name: string, open: () => Promise<HarnessWorld>)
         await world.close();
       }
     };
+
+    it('offers messaging exactly when it declares the capability', () =>
+      inWorld(async (w) => {
+        expect(w.harness.messaging !== undefined).toBe(w.harness.info.capabilities.messaging);
+      }));
 
     it('lists nothing on an empty machine', () =>
       inWorld(async ({ harness }) => {
@@ -211,6 +218,33 @@ export function harnessContract(name: string, open: () => Promise<HarnessWorld>)
         const { feed, said } = await follow(harness, undefined);
         expect(said()).toEqual([]);
         feed.close();
+      }));
+
+    it('turns a permission request and a prompt into normalised events', () =>
+      inWorld(async (w) => {
+        expect(w.harness.hooks.translate('hook', w.hookSamples.permission, 'lead')).toMatchObject({ route: 'hook', kind: 'permission', agent: expect.any(String) });
+        expect(w.harness.hooks.translate('hook', w.hookSamples.prompt, 'lead')).toMatchObject({ route: 'hook', kind: 'prompt' });
+      }));
+
+    it('answers allow and deny in different words, and never throws for the rest', () =>
+      inWorld(async (w) => {
+        const request = w.harness.hooks.translate('hook', w.hookSamples.permission, 'lead');
+        if (!request || request.route !== 'hook') throw new Error('no request');
+        const allow = w.harness.hooks.answer(request, { kind: 'permission', outcome: { decision: 'allow' } });
+        const deny = w.harness.hooks.answer(request, { kind: 'permission', outcome: { decision: 'deny', reason: 'no' } });
+        expect(JSON.stringify(allow)).not.toBe(JSON.stringify(deny));
+        expect(() => w.harness.hooks.answer(request, { kind: 'permission', outcome: { decision: 'withdrawn' } })).not.toThrow();
+        expect(() => w.harness.hooks.answer(request, { kind: 'none' })).not.toThrow();
+      }));
+
+    it('drops a payload that shows it belongs to another harness, and survives junk', () =>
+      inWorld(async (w) => {
+        expect(w.harness.hooks.translate('hook', w.hookSamples.foreign, 'lead')).toBeUndefined();
+        for (const route of ['hook', 'statusline', 'substatus'] as const) {
+          for (const junk of [null, undefined, 5, 'x', [], {}]) {
+            expect(() => w.harness.hooks.translate(route, junk, 'lead')).not.toThrow();
+          }
+        }
       }));
   });
 }

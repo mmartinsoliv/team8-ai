@@ -111,15 +111,19 @@ export function createBriefs(deps: {
   now?: () => number;
   /** Overrides {@link MIN_GAP_MS}; 0 disables the floor (tests). */
   minGapMs?: number;
+  /** False while the session on screen has no brief: nothing is observed, generated or shown. Read late, because the session on screen changes. */
+  enabled?: () => boolean;
 }): Briefs {
   const run = deps.run ?? runClaude;
   const now = deps.now ?? Date.now;
   const minGapMs = deps.minGapMs ?? MIN_GAP_MS;
+  const enabled = deps.enabled ?? (() => true);
   let brief: Brief | undefined;
   let inFlight: Promise<Brief> | null = null;
   let lastRunAt = 0;
 
   const generate = (input: BriefInput): Promise<Brief> => {
+    if (!enabled()) return Promise.reject(new Error('no brief for this session'));
     if (inFlight) return inFlight;
     const signature = briefSignature(input.agents, input.tasks);
     const started = now();
@@ -169,9 +173,10 @@ export function createBriefs(deps: {
   };
 
   return {
-    current: () => brief,
+    current: () => (enabled() ? brief : undefined),
     generate,
     observe(input, watched) {
+      if (!enabled()) return;
       // A console nobody has open never generates one — that is what bounds the
       // spend. But an OPEN console writes its first brief itself: there is no
       // regenerate control any more, so waiting to be asked would leave the

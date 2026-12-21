@@ -10,8 +10,9 @@ import { FIXTURE_NOW, SAMPLE_HARNESSES, sampleSessions } from '../test/state-fix
 import { Sessions, type SessionsProps } from './Sessions';
 
 const LIVE = sampleSessions();
+const pastId = (n: number) => `eeeeeeee-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const past = (n: number, over: Partial<PastSession> = {}): PastSession => ({
-  id: `eeeeeeee-0000-4000-8000-${String(n).padStart(12, '0')}`,
+  id: pastId(n),
   harness: 'claude',
   observedMode: 'solo',
   title: `ended ${n}`,
@@ -19,6 +20,8 @@ const past = (n: number, over: Partial<PastSession> = {}): PastSession => ({
   resumeFrom: '/Users/dev/code/octo',
   branch: 'main',
   endedAt: FIXTURE_NOW - n * 3_600_000,
+  // The Claude adapter's words: the browser only copies them.
+  resume: `cd '/Users/dev/code/octo' && claude --resume ${pastId(n)}`,
   ...over,
 });
 
@@ -179,6 +182,13 @@ it('shows the command when the clipboard refuses', async () => {
   expect(screen.getByRole('textbox', { name: 'resume command' })).toHaveValue(
     `cd '/Users/dev/code/octo' && claude --resume ${listing[0].id}`,
   );
+});
+
+it('draws no copy-resume button for an ended session whose harness gave no command', async () => {
+  listing = [past(1, { resume: undefined })];
+  await show();
+  expect(titles('sessions-ended')).toEqual(['ended 1']);
+  expect(screen.queryByRole('button', { name: 'copy resume' })).toBeNull();
 });
 
 it('keeps the live rows when the listing fails, and retries', async () => {

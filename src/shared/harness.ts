@@ -14,6 +14,12 @@ export interface Capabilities {
   brief: boolean;
 }
 
+/** What Claude Code supports: the set the browser assumes when the frame names no harness. */
+export const CLAUDE_CAPABILITIES: Capabilities = {
+  teams: true, workflows: true, messaging: true, approvals: true, tasks: true,
+  tokenUsage: true, cost: true, exactTimestamps: true, brief: true,
+};
+
 export interface HarnessInfo {
   id: HarnessId;
   label: string;

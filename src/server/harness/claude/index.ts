@@ -1,11 +1,13 @@
 import path from 'node:path';
-import type { HarnessInfo } from '../../../shared/harness';
+import { CLAUDE_CAPABILITIES, type HarnessInfo } from '../../../shared/harness';
 import type { Harness } from '../contract';
 import {
   listLive, listPast, readSessions, sessionProjectDir, workflowScriptOf, type SessionFacts,
 } from './discovery';
 import { startFileIngest, type FileIngest } from './files';
+import { claudeHooks } from './hooks';
 import { createLook, type ClaudeRoots } from './look';
+import { sendToInbox, setTeamsRoot } from './mailbox';
 
 export interface ClaudeOptions {
   home: string;
@@ -16,10 +18,7 @@ export interface ClaudeOptions {
 export const CLAUDE_INFO: HarnessInfo = {
   id: 'claude',
   label: 'claude',
-  capabilities: {
-    teams: true, workflows: true, messaging: true, approvals: true, tasks: true,
-    tokenUsage: true, cost: true, exactTimestamps: true, brief: true,
-  },
+  capabilities: CLAUDE_CAPABILITIES,
 };
 
 /**
@@ -38,8 +37,11 @@ export function createClaudeHarness({ home, cwd }: ClaudeOptions): Harness {
     projects: path.join(home, 'projects'),
     tasks: path.join(home, 'tasks'),
   };
+  // The mailbox writes under the same teams folder the adapter reads.
+  setTeamsRoot(roots.teams);
   return {
     info: CLAUDE_INFO,
+    hooks: claudeHooks,
     look: () => createLook(roots),
     async listLive(current) {
       const listing = await listLive(roots.teams, roots.sessions, roots.projects, current);
@@ -84,5 +86,8 @@ export function createClaudeHarness({ home, cwd }: ClaudeOptions): Harness {
       return countRunning(facts) - (except !== undefined && facts.live.has(except) ? 1 : 0);
     },
     listPast: () => listPast(roots.projects, roots.sessions),
+    messaging: { send: (team, to, message) => sendToInbox(team, to, message) },
+    // `claude --resume` finds a session only from the folder it started in.
+    resume: (row) => `cd '${row.resumeFrom.replaceAll("'", `'\\''`)}' && claude --resume ${row.id}`,
   };
 }
