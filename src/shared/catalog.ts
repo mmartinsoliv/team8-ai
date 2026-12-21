@@ -66,6 +66,19 @@ export function resolveModel(raw: string | undefined): ResolvedModel {
 }
 
 /**
+ * Whether a model has a price here: one the catalog names, a point release of
+ * one, or any other Claude model, prefixed or not, which takes the Claude fallback. A model of
+ * another provider has none, so its tokens are never billed at a Claude rate.
+ * A blank model keeps the fallback, as before.
+ */
+export function isPriced(raw: string | undefined): boolean {
+  const canonical = raw ? normalise(raw) : '';
+  // A provider may prefix the id (Bedrock's us.anthropic.claude-…), and it keeps the fallback.
+  if (canonical === '' || /(^|[./])claude/.test(canonical)) return true;
+  return catalog.models[canonical] !== undefined || catalog.models[canonical.replace(/-\d+$/, '')] !== undefined;
+}
+
+/**
  * The tier one request is billed at. claude-haiku-5-5 has two rate cards: its
  * long-prompt card applies once a request's prompt (input plus cache reads and
  * writes) is over 100K tokens. Every other model has one.

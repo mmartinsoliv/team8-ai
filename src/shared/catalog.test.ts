@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { compactAtFor, longPromptPricing, pricingFor, resolveModel } from './catalog';
+import { compactAtFor, isPriced, longPromptPricing, pricingFor, resolveModel } from './catalog';
 
 const usageRecords = JSON.parse(
   readFileSync(new URL('../../fixtures/usage-records.json', import.meta.url), 'utf8'),
@@ -159,5 +159,25 @@ describe('longPromptPricing', () => {
     expect(longPromptPricing('claude-haiku-5-5', 100_000)).toBeUndefined();
     expect(longPromptPricing('claude-haiku-5-5', 100_001)?.input).toBe(0.5);
     expect(longPromptPricing('claude-opus-5-5', 900_000)).toBeUndefined();
+  });
+});
+
+describe('isPriced', () => {
+  it('prices Claude models, known or not, and nothing else', () => {
+    expect(isPriced('claude-opus-5-5')).toBe(true);
+    expect(isPriced('claude-fable-5-1')).toBe(true);
+    expect(isPriced('claude-something-new')).toBe(true);
+    expect(isPriced('sonnet')).toBe(true);
+    expect(isPriced('')).toBe(true);
+    expect(isPriced(undefined)).toBe(true);
+    expect(isPriced('composer-2.5')).toBe(false);
+    expect(isPriced('gpt-5.4-mini')).toBe(false);
+    expect(isPriced('cursor-unknown')).toBe(false);
+  });
+
+  it('prices a Claude id behind a provider prefix', () => {
+    expect(isPriced('us.anthropic.claude-sonnet-5-5-20260101-v1:0')).toBe(true);
+    expect(isPriced('anthropic/claude-opus-5-5')).toBe(true);
+    expect(isPriced('notclaude-1')).toBe(false);
   });
 });

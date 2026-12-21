@@ -15,6 +15,7 @@ import { logError, logInfo } from './log';
 import {
   dedupeUsage,
   tokensOf,
+  isPartialTotal,
   totalCost,
   usageRecordsOf,
 } from '../shared/usage';
@@ -246,6 +247,7 @@ interface Snapshot {
   costUsd: number;
   tokens: number;
   split: TokenSplit;
+  partial?: true;
 }
 function totalsOf(payload: unknown): Snapshot | undefined {
   const totals =
@@ -273,7 +275,8 @@ function usageFrom(rows: StoredEvent[]): Snapshot {
   // but the log is a text file an operator can hand-edit.
   for (const e of rows) for (const r of recordsOf(e.payload)) if (r != null) recs.push(r);
   const usage = dedupeUsage(usageRecordsOf(recs));
-  return { costUsd: totalCost(usage), tokens: tokensOf(usage), split: splitTok(usage) };
+  const partial = isPartialTotal(usage);
+  return { costUsd: totalCost(usage), tokens: tokensOf(usage), split: splitTok(usage), ...(partial ? { partial: true as const } : {}) };
 }
 
 /** A copy of `e` carrying `totals`. Everything else on the payload rides along. */

@@ -6,6 +6,8 @@ import {
   contextOccupancy,
   costOf,
   dedupeUsage,
+  hasUnpriced,
+  isPartialTotal,
   totalCost,
   tokensOf,
   usageRecordsOf,
@@ -249,5 +251,31 @@ describe('tokensOf', () => {
 
   it('is zero for no records', () => {
     expect(tokensOf([])).toBe(0);
+  });
+});
+
+describe('unpriced models', () => {
+  const rec = (model: string, id: string) => ({ messageId: id, model, usage: { input_tokens: 1_000_000, output_tokens: 0 } });
+
+  it('count their tokens and add no cost', () => {
+    const records = [rec('composer-2.5', 'a')];
+    expect(tokensOf(records)).toBe(1_000_000);
+    expect(totalCost(records)).toBe(0);
+    expect(hasUnpriced(records)).toBe(true);
+  });
+
+  it('leave the priced part of a total as it was', () => {
+    const priced = [rec('claude-sonnet-5-5', 'b')];
+    expect(totalCost([...priced, rec('gpt-5.4-mini', 'c')])).toBe(totalCost(priced));
+    expect(hasUnpriced(priced)).toBe(false);
+  });
+
+  it('make a total partial only when both sides carry tokens', () => {
+    const zero = (model: string, id: string) => ({ messageId: id, model, usage: { input_tokens: 0, output_tokens: 0 } });
+    expect(isPartialTotal([rec('claude-opus-5-5', 'd'), rec('composer-2.5', 'e')])).toBe(true);
+    // Claude Code writes `<synthetic>` records with no usage: not another provider's work.
+    expect(isPartialTotal([rec('claude-opus-5-5', 'f'), zero('<synthetic>', 'g')])).toBe(false);
+    expect(isPartialTotal([rec('composer-2.5', 'h')])).toBe(false);
+    expect(isPartialTotal([zero('claude-opus-5-5', 'i'), rec('composer-2.5', 'j')])).toBe(false);
   });
 });

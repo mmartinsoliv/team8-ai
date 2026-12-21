@@ -14,7 +14,7 @@ import {
 } from '../../../shared/subagents';
 import { createWorkflowUsageIngest, workflowAgentClaimOf } from './workflow-agents';
 import { parseLine, type TranscriptRecord } from '../../../shared/transcript';
-import { tokensOf, totalCost, usageRecordsOf, type UsageRecord } from '../../../shared/usage';
+import { isPartialTotal, tokensOf, totalCost, usageRecordsOf, type UsageRecord } from '../../../shared/usage';
 import { splitTok } from '../../../shared/cost';
 import type { TeamConfig, Sidecar } from '../../../shared/roster';
 import type { InboxEntry } from '../../../shared/mailbox';
@@ -576,7 +576,7 @@ export function startFileIngest(store: EventSink, config: IngestConfig): FileIng
       }
       all = [...best.values()];
     }
-    return { costUsd: totalCost(all), tokens: tokensOf(all), split: splitTok(all) };
+    return { costUsd: totalCost(all), tokens: tokensOf(all), split: splitTok(all), ...(isPartialTotal(all) ? { partial: true as const } : {}) };
   };
 
   const transcriptOfSidecar = (file: string) => file.replace(/\.meta\.json$/, '.jsonl');
