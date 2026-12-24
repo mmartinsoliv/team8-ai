@@ -1,3 +1,5 @@
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, openSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,9 +16,13 @@ import { createPlanReader } from './plan';
 import { installedVersion, readBuildInfo, withInstalled } from './build-info';
 import { recordPathFor, writeConsoleRecord } from './console-record';
 import { checkClaudeVersion, readClaudeVersion, runSetup } from './setup';
+import { runCursorSetup } from './setup-cursor';
+import { runConsole } from './console-cmd';
+import { PLUGIN_DIR, RESTART_SCRIPT } from './lifecycle';
 import { logError, logInfo } from './log';
 import { runMeasure } from './measure/cli';
 import { createClaudeHarness } from './harness/claude';
+import { createCursorHarness } from './harness/cursor';
 import type { Feed, Harness, Look, ResumeMarker, SessionTarget, TargetFacts } from './harness/contract';
 import { createRepos } from './repos';
 import { createRegistry, markCurrent, type Looks } from './harness/registry';
@@ -52,11 +58,17 @@ export const SECONDARY_IDLE_MS = 30_000;
 export const IDLE_EXIT_TICKS = 10;
 
 export interface Cli {
-  command: 'run' | 'setup' | 'uninstall' | 'measure';
+  command: 'run' | 'setup' | 'uninstall' | 'measure' | 'console';
+  /** setup and uninstall: which harness's hooks. */
+  harness: 'claude' | 'cursor';
+  /** A flag value that cannot be acted on; main prints it and does nothing else. */
+  invalid?: string;
   port: number;
   readOnly: boolean;
   confirm: boolean;
   claudeHome: string;
+  /** Where Cursor keeps its sessions; its adapter is registered only when this exists. */
+  cursorHome: string;
   settingsPath: string;
   dbPath: string;
   team?: string;
@@ -81,6 +93,7 @@ export interface Cli {
 
 export function parseArgs(argv: string[]): Cli {
   let command: Cli['command'] = 'run';
+  let harness: Cli['harness'] = 'claude';
   let port = DEFAULT_PORT;
   let readOnly = false;
   let confirm = false;
@@ -88,6 +101,7 @@ export function parseArgs(argv: string[]): Cli {
   // CLAUDE_CONFIG_DIR, so the server it starts has to agree — otherwise the
   // launcher announces a team the server is not watching.
   let claudeHome = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+  let cursorHome = path.join(os.homedir(), '.cursor');
   // The launcher already knows which team it announced; --team lets it tell
   // the server directly instead of trusting discovery to land on the same one.
   let team: string | undefined;
@@ -97,10 +111,18 @@ export function parseArgs(argv: string[]): Cli {
   let cwd = process.cwd();
   let json = false;
   let since: string | undefined;
+  let invalid: string | undefined;
+  const harnessOf = (value: string | undefined): Cli['harness'] => {
+    if (value === 'claude' || value === 'cursor') return value;
+    invalid = `unknown --harness ${JSON.stringify(value ?? '')}: use claude or cursor`;
+    return harness;
+  };
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === 'setup' || arg === 'uninstall' || arg === 'measure') command = arg;
+    if (arg === 'setup' || arg === 'uninstall' || arg === 'measure' || arg === 'console') command = arg;
+    else if (arg === '--harness') harness = harnessOf(argv[++i]);
+    else if (arg.startsWith('--harness=')) harness = harnessOf(arg.slice('--harness='.length));
     else if (arg === '--read-only') readOnly = true;
     else if (arg === '--yes') confirm = true;
     else if (arg === '--cwd') cwd = argv[++i];
@@ -109,6 +131,8 @@ export function parseArgs(argv: string[]): Cli {
     else if (arg.startsWith('--port=')) port = Number(arg.slice('--port='.length));
     else if (arg === '--claude-home') claudeHome = argv[++i];
     else if (arg.startsWith('--claude-home=')) claudeHome = arg.slice('--claude-home='.length);
+    else if (arg === '--cursor-home') cursorHome = argv[++i];
+    else if (arg.startsWith('--cursor-home=')) cursorHome = arg.slice('--cursor-home='.length);
     else if (arg === '--team') team = argv[++i];
     else if (arg.startsWith('--team=')) team = arg.slice('--team='.length);
     else if (arg === '--session') session = argv[++i];
@@ -121,10 +145,12 @@ export function parseArgs(argv: string[]): Cli {
 
   return {
     command,
+    harness,
     port,
     readOnly,
     confirm,
     claudeHome,
+    cursorHome,
     settingsPath: path.join(claudeHome, 'settings.json'),
     dbPath: path.join(claudeHome, 'team8-ai', 'events.db'),
     team,
@@ -132,6 +158,7 @@ export function parseArgs(argv: string[]): Cli {
     cwd,
     json,
     since,
+    ...(invalid ? { invalid } : {}),
   };
 }
 
@@ -203,9 +230,32 @@ function modesOnFrame(
   };
 }
 
-/** `extra` adapters come after Claude Code's. Only tests pass any. */
+/**
+ * The adapters of the harnesses installed here, Claude Code first. With
+ * neither, Claude Code alone, as before Cursor. Claude Code counts as installed
+ * by what only it writes: the console itself creates `<claudeHome>/team8-ai`
+ * (its store, console-restart.sh's lock), so the folder alone proves nothing.
+ */
+export function harnessesFor(cli: Cli, exists: (dir: string) => boolean): Harness[] {
+  const found: Harness[] = [];
+  const claudeHere = exists(path.join(cli.claudeHome, 'projects')) || exists(path.join(cli.claudeHome, 'settings.json'));
+  if (claudeHere) found.push(createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd }));
+  if (exists(cli.cursorHome)) found.push(createCursorHarness({ home: cli.cursorHome }));
+  return found.length > 0 ? found : [createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd })];
+}
+
+/** What `team8-ai console` starts the server with: its port and the homes it was given. */
+export function consoleStartArgs(cli: Cli, server: string): string[] {
+  return [server, '--port', String(cli.port), '--claude-home', cli.claudeHome, '--cursor-home', cli.cursorHome];
+}
+
+/** `extra` adapters come after the installed ones. Only tests pass any. */
 export async function main(argv: string[], extra: readonly Harness[] = []): Promise<number> {
   const cli = parseArgs(argv);
+  if (cli.invalid) {
+    console.error(cli.invalid);
+    return 1;
+  }
 
   if (cli.command === 'measure') {
     if (!cli.session) {
@@ -213,6 +263,44 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
       return 1;
     }
     return runMeasure({ claudeHome: cli.claudeHome, sessionId: cli.session, json: cli.json, since: cli.since }, (text) => console.log(text));
+  }
+
+  if ((cli.command === 'setup' || cli.command === 'uninstall') && cli.harness === 'cursor') {
+    console.log(
+      await runCursorSetup({
+        hooksPath: path.join(cli.cursorHome, 'hooks.json'),
+        port: cli.port,
+        confirm: cli.confirm,
+        uninstall: cli.command === 'uninstall',
+        restartScript: RESTART_SCRIPT,
+        hasCli: () => new Promise((resolve) => execFile('cursor-agent', ['--version'], (err) => resolve(!err))),
+      }),
+    );
+    return 0;
+  }
+
+  if (cli.command === 'console') {
+    const server = path.join(PLUGIN_DIR, 'dist', 'server', 'index.js');
+    // The same log the plugin's launcher appends the server's output to.
+    const logPath = path.join(cli.claudeHome, 'team8-ai.log');
+    return runConsole({
+      port: cli.port,
+      logPath,
+      isUp: async () => {
+        try {
+          const res = await fetch(`http://127.0.0.1:${cli.port}/health`, { signal: AbortSignal.timeout(1000) });
+          return res.ok && ((await res.json()) as { ok?: unknown }).ok === true;
+        } catch {
+          return false;
+        }
+      },
+      start: () => {
+        mkdirSync(path.dirname(logPath), { recursive: true });
+        const out = openSync(logPath, 'a');
+        spawn(process.execPath, consoleStartArgs(cli, server), { detached: true, stdio: ['ignore', out, out] }).unref();
+      },
+      open: (url) => spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { detached: true, stdio: 'ignore' }).unref(),
+    });
   }
 
   if (cli.command === 'setup' || cli.command === 'uninstall') {
@@ -234,8 +322,12 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
   process.on('unhandledRejection', (err) => logError('unhandled rejection', err));
   process.on('uncaughtException', (err) => logError('uncaught exception', err));
 
-  const guard = checkClaudeVersion(await readClaudeVersion());
-  console.log(guard.ok ? guard.message : `warning: ${guard.message}`);
+  const installed = harnessesFor(cli, existsSync);
+  // A machine with only Cursor has no Claude Code version to warn about.
+  if (installed.some((h) => h.info.id === 'claude')) {
+    const guard = checkClaudeVersion(await readClaudeVersion());
+    console.log(guard.ok ? guard.message : `warning: ${guard.message}`);
+  }
 
   // Claimed before the store and the boot load, which take seconds on a busy
   // ~/.claude. A closed port for that long sends every hook's POST on to
@@ -250,9 +342,11 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
     process.exit(1);
   }
 
-  const claude = createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd });
+  // What opens when nothing is on screen yet: a Claude Code team when Claude
+  // Code is here, else the one harness that is.
+  const fallback = installed.find((h) => h.info.id === 'claude') ?? installed[0];
   const repos = createRepos();
-  const registry = createRegistry([claude, ...extra], repos);
+  const registry = createRegistry([...installed, ...extra], repos);
 
   // A team can be named before its config.json is written (the launcher
   // announces before the spawn that creates it); the feed below picks it up.
@@ -386,7 +480,7 @@ export async function main(argv: string[], extra: readonly Harness[] = []): Prom
 
   const openTarget = (gen: number, target: SessionTarget | undefined): Feed =>
     // With nothing to show yet, what forms next is a Claude Code team.
-    (registry.find(target?.session ?? '') ?? claude).open(target, fencedSink(live, gen, () => generation), {
+    (registry.find(target?.session ?? '') ?? fallback).open(target, fencedSink(live, gen, () => generation), {
       marker: target && markers.get(target.key),
       onTarget: ({ team, session }) => {
         if (gen !== generation) return;

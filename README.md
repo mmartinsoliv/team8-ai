@@ -188,6 +188,19 @@ the tab you picked it in and hands it the console; tabs on other sessions stay
 where they are. A tab on the bare URL follows whatever the console shows until
 you pick a session in it.
 
+## Cursor
+
+team8-ai lists and follows Cursor CLI sessions too, with or without Claude Code installed.
+
+```sh
+npm install -g github:mmartinsoliv/team8-ai
+team8-ai setup --harness cursor          # shows what it will add to ~/.cursor/hooks.json
+team8-ai setup --harness cursor --yes    # writes it, keeping your own hooks; a backup goes beside it
+team8-ai console                         # opens the console, starting it if needed
+```
+
+A Cursor session shows its transcript and its subagents. Tool results, the model and token counts come from Cursor's hooks, so they cover what ran while the console was up, and row times are when the console saw them. Cursor bills on its own plan, so no cost is shown. The console never answers a Cursor permission prompt: those stay in Cursor. `team8-ai uninstall --harness cursor --yes` removes only team8-ai's entries. Tested with Cursor CLI 2026.09.10 and later.
+
 ## Updating
 
 ```bash

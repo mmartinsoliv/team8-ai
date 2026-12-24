@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import type { SessionRow, TeamState } from '../../shared/domain';
 import { TerminalSprite } from '../components/Portrait';
+import { useCapabilities } from '../state/useCapabilities';
 import { formatCost, formatElapsed } from '../format';
 
 const ELLIPSIS: CSSProperties = {
@@ -38,6 +39,7 @@ export function LeftSession({ state, now, awaySince, elsewhere, onWatchAgain, on
   const working = state.agents.filter((a) => a.status === 'working').length;
   const tasksDone = state.tasks.filter((t) => t.state === 'completed').length;
   const since = awaySince ? now - awaySince.at : 0;
+  const { cost } = useCapabilities();
   const spentAway = awaySince ? state.totalCostUsd - awaySince.cost : 0;
 
   return (
@@ -101,9 +103,11 @@ export function LeftSession({ state, now, awaySince, elsewhere, onWatchAgain, on
               <span data-testid="left-session-tasks" style={{ color: 'var(--color-neutral-500)', fontSize: 11 }}>
                 {tasksDone} of {state.tasks.length} tasks done
               </span>
-              <span data-testid="left-session-spend" style={{ color: 'var(--color-neutral-500)', fontSize: 11 }}>
-                {formatCost(spentAway)} spent since you looked away
-              </span>
+              {cost && (
+                <span data-testid="left-session-spend" style={{ color: 'var(--color-neutral-500)', fontSize: 11 }}>
+                  {formatCost(spentAway)} spent since you looked away
+                </span>
+              )}
             </div>
             <div style={{ display: 'flex', gap: 8, paddingLeft: 19, paddingTop: 2 }}>
               <button

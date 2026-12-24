@@ -150,7 +150,7 @@ async function boot(claudeHome: string): Promise<string> {
   // session lives in a made-up directory, so it has to be named explicitly.
   const proc = spawn(
     process.execPath,
-    [TSX, ENTRY, '--claude-home', claudeHome, '--port', '0', '--cwd', CWD],
+    [TSX, ENTRY, '--claude-home', claudeHome, '--cursor-home', path.join(claudeHome, 'no-cursor'), '--port', '0', '--cwd', CWD],
     {
       stdio: ['ignore', 'pipe', 'pipe'],
     },

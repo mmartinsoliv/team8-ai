@@ -829,6 +829,24 @@ describe('bounded transcript history', () => {
   const historyOf = (agent: string, count: number): TranscriptRecord[] =>
     Array.from({ length: count }, (_, i) => (i % 2 === 0 ? assistant(agent, i) : toolResult(agent, i)));
 
+  it('marks the cost partial when one agent mixes priced and unpriced models', () => {
+    const priced = assistant('solo', 0);
+    const other: TranscriptRecord = { ...assistant('solo', 2), message: { ...assistant('solo', 2).message!, id: 'msg_other', model: 'composer-2.5' } };
+    const synthetic: TranscriptRecord = {
+      ...assistant('solo', 4),
+      message: { ...assistant('solo', 4).message!, id: 'msg_synth', model: '<synthetic>', usage: { input_tokens: 0, output_tokens: 0 } },
+    };
+    const fold = (records: TranscriptRecord[], totals?: object) =>
+      project([rosterFor(['solo']), { seq: 2, ts: 0, kind: 'transcript', agent: 'solo', payload: { agent: 'solo', records, ...(totals ? { totals } : {}) } }], false);
+
+    const mixed = fold([priced, other]);
+    expect(mixed.costPartial).toBe(true);
+    expect(mixed.totalCostUsd).toBeCloseTo(totalCost(usageRecordsOf([priced])), 12);
+    expect(fold([priced, synthetic]).costPartial).toBeUndefined();
+    expect(fold([priced]).costPartial).toBeUndefined();
+    expect(fold([priced], { costUsd: 1, tokens: 1, split: splitTok([]), partial: true }).costPartial).toBe(true);
+  });
+
   it('takes cost and tokens from a totals snapshot instead of walking the records', () => {
     const records = historyOf('solo', 6);
     const walked = project(

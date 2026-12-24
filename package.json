@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.7.0",
   "type": "module",
+  "bin": {
+    "team8-ai": "bin/team8-ai.mjs"
+  },
   "scripts": {
     "dev": "tsx watch src/server/index.ts --port ${CONSOLE_PORT:-4823} & vite",
     "build": "vite build && npm run build:server && npm run build:hooks",

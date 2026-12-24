@@ -1,4 +1,5 @@
 import type { TeamState, WorkflowRun } from '../../shared/domain';
+import { formatTokens } from '../format';
 import { useCapabilities } from '../state/useCapabilities';
 import type { SpendSample } from './usage-team';
 import { UsageSolo } from './UsageSolo';
@@ -44,23 +45,69 @@ function NotReported({ missing }: { missing: 'tokens' | 'spend' }) {
   );
 }
 
+/** Tokens without spend: what a harness that reports usage but bills on its own plan gets. */
+function TokensOnly({ state, note }: { state: TeamState; note?: string }) {
+  return (
+    <div
+      data-testid="usage-tokens-only"
+      className="tscroll"
+      style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '12px', padding: '14px 16px' }}
+    >
+      <div style={PANEL}>
+        <div style={PANEL_HEAD}>
+          <span style={PANEL_TITLE}>{`Tokens · ${formatTokens(state.totalTokens)}`}</span>
+        </div>
+        {note && <span style={PANEL_CAPTION}>{note}</span>}
+        {state.agents.map((a) => {
+          const s = a.tokenSplit;
+          const n = s ? s.in + s.out + s.cacheWrite : 0;
+          return (
+            <div key={a.name} style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span>{a.name}</span>
+              <span>{formatTokens(n)}</span>
+            </div>
+          );
+        })}
+      </div>
+      <div style={PANEL}>
+        <div style={PANEL_HEAD}>
+          <span style={PANEL_TITLE}>Spend: not reported by this harness</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Usage(props: UsageProps) {
-  const { tokenUsage, cost } = useCapabilities();
-  // The figures below carry spend in nearly every cell, so either gap hides them
-  // all; the title names the one the harness actually leaves out.
+  const { tokenUsage, cost, usageNote } = useCapabilities();
+  // The figures below carry spend in nearly every cell, so a harness without
+  // tokens gets nothing, and one without spend gets its tokens alone.
   if (!tokenUsage) return <NotReported missing="tokens" />;
-  if (!cost) return <NotReported missing="spend" />;
+  if (!cost) return props.mode === 'workflow' ? <NotReported missing="spend" /> : <TokensOnly state={props.state} note={usageNote} />;
+  const partial = props.mode !== 'workflow' && props.state.costPartial
+    ? <span data-testid="usage-partial" style={{ ...PANEL_CAPTION, padding: '8px 16px 0' }}>Partial: some models have no price, so the spend leaves their tokens out.</span>
+    : null;
   if (props.mode === 'team') {
     return (
-      <UsageTeam
-        state={props.state}
-        now={props.now}
-        focused={props.focused}
-        onFocus={props.onFocus}
-        spendSamples={props.spendSamples}
-      />
+      <>
+        {partial}
+        <UsageTeam
+          state={props.state}
+          now={props.now}
+          focused={props.focused}
+          onFocus={props.onFocus}
+          spendSamples={props.spendSamples}
+        />
+      </>
     );
   }
-  if (props.mode === 'solo') return <UsageSolo state={props.state} now={props.now} onOpenCall={props.onOpenCall} />;
+  if (props.mode === 'solo') {
+    return (
+      <>
+        {partial}
+        <UsageSolo state={props.state} now={props.now} onOpenCall={props.onOpenCall} />
+      </>
+    );
+  }
   return <WorkflowUsage run={props.run} now={props.now} />;
 }

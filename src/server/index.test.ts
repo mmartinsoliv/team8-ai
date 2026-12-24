@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseArgs, fencedSink, DEFAULT_PORT } from './index';
+import { existsSync } from 'node:fs';
+import { parseArgs, fencedSink, harnessesFor, consoleStartArgs, main, DEFAULT_PORT } from './index';
 import type { EventKind, StoredEvent, Store } from './store';
 
 let dir: string;
@@ -70,6 +71,39 @@ describe('parseArgs', () => {
     expect([cli.command, cli.session, cli.json, cli.since]).toEqual(['measure', 'sid1', true, '2026-09-30T08:00:00Z']);
     expect(parseArgs([]).json).toBe(false);
   });
+
+  it('reads where Cursor keeps its sessions, ~/.cursor unless told', () => {
+    expect(parseArgs([]).cursorHome).toBe(path.join(os.homedir(), '.cursor'));
+    expect(parseArgs(['--cursor-home', '/tmp/c']).cursorHome).toBe('/tmp/c');
+    expect(parseArgs(['--cursor-home=/tmp/d']).cursorHome).toBe('/tmp/d');
+  });
+
+  it('reads which harness setup is for, Claude Code unless told, and the console command', () => {
+    expect(parseArgs(['setup']).harness).toBe('claude');
+    expect(parseArgs(['setup', '--harness', 'cursor']).harness).toBe('cursor');
+    expect(parseArgs(['uninstall', '--harness=cursor']).harness).toBe('cursor');
+    expect(parseArgs(['console']).command).toBe('console');
+  });
+
+  it('refuses a harness it does not know instead of setting up Claude Code', async () => {
+    expect(parseArgs(['setup', '--harness', 'codex']).invalid).toContain('codex');
+    expect(parseArgs(['setup', '--harness=cursr']).invalid).toContain('cursr');
+    expect(parseArgs(['setup', '--harness', 'claude']).invalid).toBeUndefined();
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const settings = path.join(dir, 'settings.json');
+    expect(await main(['setup', '--harness', 'codex', '--claude-home', dir, '--yes'])).toBe(1);
+    expect(err.mock.calls.join(' ')).toContain('codex');
+    expect(log).not.toHaveBeenCalled();
+    expect(existsSync(settings)).toBe(false);
+    err.mockRestore();
+    log.mockRestore();
+  });
+
+  it('starts the console it opens on the same homes it was given', () => {
+    const cli = parseArgs(['console', '--port', '4900', '--claude-home', '/c', '--cursor-home', '/u']);
+    expect(consoleStartArgs(cli, '/srv/index.js')).toEqual(['/srv/index.js', '--port', '4900', '--claude-home', '/c', '--cursor-home', '/u']);
+  });
 });
 
 describe('fencedSink', () => {
@@ -133,5 +167,30 @@ describe('--session', () => {
 
   it('is absent when nothing named one', () => {
     expect(parseArgs([]).session).toBeUndefined();
+  });
+});
+
+describe('harnessesFor', () => {
+  const cli = parseArgs(['--claude-home', '/c', '--cursor-home', '/u']);
+  const ids = (exists: (d: string) => boolean) => harnessesFor(cli, exists).map((h) => h.info.id);
+
+  it('registers each harness whose home exists, Claude Code first', () => {
+    expect(ids(() => true)).toEqual(['claude', 'cursor']);
+    expect(ids((d) => d === '/u')).toEqual(['cursor']);
+    expect(ids((d) => d === '/c/projects')).toEqual(['claude']);
+    expect(ids((d) => d === '/c/settings.json' || d === '/u')).toEqual(['claude', 'cursor']);
+  });
+
+  it('does not take a ~/.claude the console made for itself for Claude Code', async () => {
+    const claudeHome = path.join(dir, 'claude');
+    const cursorHome = path.join(dir, 'cursor');
+    await fs.mkdir(path.join(claudeHome, 'team8-ai', 'runs'), { recursive: true });
+    await fs.mkdir(cursorHome);
+    const only = parseArgs(['--claude-home', claudeHome, '--cursor-home', cursorHome]);
+    expect(harnessesFor(only, existsSync).map((h) => h.info.id)).toEqual(['cursor']);
+  });
+
+  it('keeps Claude Code when neither exists, so a fresh machine behaves as before', () => {
+    expect(ids(() => false)).toEqual(['claude']);
   });
 });
