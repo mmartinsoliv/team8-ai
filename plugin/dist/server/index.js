@@ -61,54 +61,54 @@ var require_polyfills = __commonJS({
     }
     var chdir;
     module.exports = patch;
-    function patch(fs17) {
+    function patch(fs18) {
       if (constants.hasOwnProperty("O_SYMLINK") && process.version.match(/^v0\.6\.[0-2]|^v0\.5\./)) {
-        patchLchmod(fs17);
+        patchLchmod(fs18);
       }
-      if (!fs17.lutimes) {
-        patchLutimes(fs17);
+      if (!fs18.lutimes) {
+        patchLutimes(fs18);
       }
-      fs17.chown = chownFix(fs17.chown);
-      fs17.fchown = chownFix(fs17.fchown);
-      fs17.lchown = chownFix(fs17.lchown);
-      fs17.chmod = chmodFix(fs17.chmod);
-      fs17.fchmod = chmodFix(fs17.fchmod);
-      fs17.lchmod = chmodFix(fs17.lchmod);
-      fs17.chownSync = chownFixSync(fs17.chownSync);
-      fs17.fchownSync = chownFixSync(fs17.fchownSync);
-      fs17.lchownSync = chownFixSync(fs17.lchownSync);
-      fs17.chmodSync = chmodFixSync(fs17.chmodSync);
-      fs17.fchmodSync = chmodFixSync(fs17.fchmodSync);
-      fs17.lchmodSync = chmodFixSync(fs17.lchmodSync);
-      fs17.stat = statFix(fs17.stat);
-      fs17.fstat = statFix(fs17.fstat);
-      fs17.lstat = statFix(fs17.lstat);
-      fs17.statSync = statFixSync(fs17.statSync);
-      fs17.fstatSync = statFixSync(fs17.fstatSync);
-      fs17.lstatSync = statFixSync(fs17.lstatSync);
-      if (fs17.chmod && !fs17.lchmod) {
-        fs17.lchmod = function(path20, mode, cb) {
+      fs18.chown = chownFix(fs18.chown);
+      fs18.fchown = chownFix(fs18.fchown);
+      fs18.lchown = chownFix(fs18.lchown);
+      fs18.chmod = chmodFix(fs18.chmod);
+      fs18.fchmod = chmodFix(fs18.fchmod);
+      fs18.lchmod = chmodFix(fs18.lchmod);
+      fs18.chownSync = chownFixSync(fs18.chownSync);
+      fs18.fchownSync = chownFixSync(fs18.fchownSync);
+      fs18.lchownSync = chownFixSync(fs18.lchownSync);
+      fs18.chmodSync = chmodFixSync(fs18.chmodSync);
+      fs18.fchmodSync = chmodFixSync(fs18.fchmodSync);
+      fs18.lchmodSync = chmodFixSync(fs18.lchmodSync);
+      fs18.stat = statFix(fs18.stat);
+      fs18.fstat = statFix(fs18.fstat);
+      fs18.lstat = statFix(fs18.lstat);
+      fs18.statSync = statFixSync(fs18.statSync);
+      fs18.fstatSync = statFixSync(fs18.fstatSync);
+      fs18.lstatSync = statFixSync(fs18.lstatSync);
+      if (fs18.chmod && !fs18.lchmod) {
+        fs18.lchmod = function(path25, mode, cb) {
           if (cb) process.nextTick(cb);
         };
-        fs17.lchmodSync = function() {
+        fs18.lchmodSync = function() {
         };
       }
-      if (fs17.chown && !fs17.lchown) {
-        fs17.lchown = function(path20, uid, gid, cb) {
+      if (fs18.chown && !fs18.lchown) {
+        fs18.lchown = function(path25, uid, gid, cb) {
           if (cb) process.nextTick(cb);
         };
-        fs17.lchownSync = function() {
+        fs18.lchownSync = function() {
         };
       }
       if (platform === "win32") {
-        fs17.rename = typeof fs17.rename !== "function" ? fs17.rename : (function(fs$rename) {
+        fs18.rename = typeof fs18.rename !== "function" ? fs18.rename : (function(fs$rename) {
           function rename(from, to, cb) {
             var start = Date.now();
             var backoff = 0;
             fs$rename(from, to, function CB(er) {
               if (er && (er.code === "EACCES" || er.code === "EPERM" || er.code === "EBUSY") && Date.now() - start < 6e4) {
                 setTimeout(function() {
-                  fs17.stat(to, function(stater, st) {
+                  fs18.stat(to, function(stater, st) {
                     if (stater && stater.code === "ENOENT")
                       fs$rename(from, to, CB);
                     else
@@ -124,9 +124,9 @@ var require_polyfills = __commonJS({
           }
           if (Object.setPrototypeOf) Object.setPrototypeOf(rename, fs$rename);
           return rename;
-        })(fs17.rename);
+        })(fs18.rename);
       }
-      fs17.read = typeof fs17.read !== "function" ? fs17.read : (function(fs$read) {
+      fs18.read = typeof fs18.read !== "function" ? fs18.read : (function(fs$read) {
         function read2(fd, buffer, offset, length, position, callback_) {
           var callback;
           if (callback_ && typeof callback_ === "function") {
@@ -134,22 +134,22 @@ var require_polyfills = __commonJS({
             callback = function(er, _, __) {
               if (er && er.code === "EAGAIN" && eagCounter < 10) {
                 eagCounter++;
-                return fs$read.call(fs17, fd, buffer, offset, length, position, callback);
+                return fs$read.call(fs18, fd, buffer, offset, length, position, callback);
               }
               callback_.apply(this, arguments);
             };
           }
-          return fs$read.call(fs17, fd, buffer, offset, length, position, callback);
+          return fs$read.call(fs18, fd, buffer, offset, length, position, callback);
         }
         if (Object.setPrototypeOf) Object.setPrototypeOf(read2, fs$read);
         return read2;
-      })(fs17.read);
-      fs17.readSync = typeof fs17.readSync !== "function" ? fs17.readSync : /* @__PURE__ */ (function(fs$readSync) {
+      })(fs18.read);
+      fs18.readSync = typeof fs18.readSync !== "function" ? fs18.readSync : /* @__PURE__ */ (function(fs$readSync) {
         return function(fd, buffer, offset, length, position) {
           var eagCounter = 0;
           while (true) {
             try {
-              return fs$readSync.call(fs17, fd, buffer, offset, length, position);
+              return fs$readSync.call(fs18, fd, buffer, offset, length, position);
             } catch (er) {
               if (er.code === "EAGAIN" && eagCounter < 10) {
                 eagCounter++;
@@ -159,11 +159,11 @@ var require_polyfills = __commonJS({
             }
           }
         };
-      })(fs17.readSync);
-      function patchLchmod(fs18) {
-        fs18.lchmod = function(path20, mode, callback) {
-          fs18.open(
-            path20,
+      })(fs18.readSync);
+      function patchLchmod(fs19) {
+        fs19.lchmod = function(path25, mode, callback) {
+          fs19.open(
+            path25,
             constants.O_WRONLY | constants.O_SYMLINK,
             mode,
             function(err, fd) {
@@ -171,80 +171,80 @@ var require_polyfills = __commonJS({
                 if (callback) callback(err);
                 return;
               }
-              fs18.fchmod(fd, mode, function(err2) {
-                fs18.close(fd, function(err22) {
+              fs19.fchmod(fd, mode, function(err2) {
+                fs19.close(fd, function(err22) {
                   if (callback) callback(err2 || err22);
                 });
               });
             }
           );
         };
-        fs18.lchmodSync = function(path20, mode) {
-          var fd = fs18.openSync(path20, constants.O_WRONLY | constants.O_SYMLINK, mode);
+        fs19.lchmodSync = function(path25, mode) {
+          var fd = fs19.openSync(path25, constants.O_WRONLY | constants.O_SYMLINK, mode);
           var threw = true;
           var ret;
           try {
-            ret = fs18.fchmodSync(fd, mode);
+            ret = fs19.fchmodSync(fd, mode);
             threw = false;
           } finally {
             if (threw) {
               try {
-                fs18.closeSync(fd);
+                fs19.closeSync(fd);
               } catch (er) {
               }
             } else {
-              fs18.closeSync(fd);
+              fs19.closeSync(fd);
             }
           }
           return ret;
         };
       }
-      function patchLutimes(fs18) {
-        if (constants.hasOwnProperty("O_SYMLINK") && fs18.futimes) {
-          fs18.lutimes = function(path20, at, mt, cb) {
-            fs18.open(path20, constants.O_SYMLINK, function(er, fd) {
+      function patchLutimes(fs19) {
+        if (constants.hasOwnProperty("O_SYMLINK") && fs19.futimes) {
+          fs19.lutimes = function(path25, at, mt, cb) {
+            fs19.open(path25, constants.O_SYMLINK, function(er, fd) {
               if (er) {
                 if (cb) cb(er);
                 return;
               }
-              fs18.futimes(fd, at, mt, function(er2) {
-                fs18.close(fd, function(er22) {
+              fs19.futimes(fd, at, mt, function(er2) {
+                fs19.close(fd, function(er22) {
                   if (cb) cb(er2 || er22);
                 });
               });
             });
           };
-          fs18.lutimesSync = function(path20, at, mt) {
-            var fd = fs18.openSync(path20, constants.O_SYMLINK);
+          fs19.lutimesSync = function(path25, at, mt) {
+            var fd = fs19.openSync(path25, constants.O_SYMLINK);
             var ret;
             var threw = true;
             try {
-              ret = fs18.futimesSync(fd, at, mt);
+              ret = fs19.futimesSync(fd, at, mt);
               threw = false;
             } finally {
               if (threw) {
                 try {
-                  fs18.closeSync(fd);
+                  fs19.closeSync(fd);
                 } catch (er) {
                 }
               } else {
-                fs18.closeSync(fd);
+                fs19.closeSync(fd);
               }
             }
             return ret;
           };
-        } else if (fs18.futimes) {
-          fs18.lutimes = function(_a, _b, _c, cb) {
+        } else if (fs19.futimes) {
+          fs19.lutimes = function(_a, _b, _c, cb) {
             if (cb) process.nextTick(cb);
           };
-          fs18.lutimesSync = function() {
+          fs19.lutimesSync = function() {
           };
         }
       }
       function chmodFix(orig) {
         if (!orig) return orig;
         return function(target, mode, cb) {
-          return orig.call(fs17, target, mode, function(er) {
+          return orig.call(fs18, target, mode, function(er) {
             if (chownErOk(er)) er = null;
             if (cb) cb.apply(this, arguments);
           });
@@ -254,7 +254,7 @@ var require_polyfills = __commonJS({
         if (!orig) return orig;
         return function(target, mode) {
           try {
-            return orig.call(fs17, target, mode);
+            return orig.call(fs18, target, mode);
           } catch (er) {
             if (!chownErOk(er)) throw er;
           }
@@ -263,7 +263,7 @@ var require_polyfills = __commonJS({
       function chownFix(orig) {
         if (!orig) return orig;
         return function(target, uid, gid, cb) {
-          return orig.call(fs17, target, uid, gid, function(er) {
+          return orig.call(fs18, target, uid, gid, function(er) {
             if (chownErOk(er)) er = null;
             if (cb) cb.apply(this, arguments);
           });
@@ -273,7 +273,7 @@ var require_polyfills = __commonJS({
         if (!orig) return orig;
         return function(target, uid, gid) {
           try {
-            return orig.call(fs17, target, uid, gid);
+            return orig.call(fs18, target, uid, gid);
           } catch (er) {
             if (!chownErOk(er)) throw er;
           }
@@ -293,13 +293,13 @@ var require_polyfills = __commonJS({
             }
             if (cb) cb.apply(this, arguments);
           }
-          return options ? orig.call(fs17, target, options, callback) : orig.call(fs17, target, callback);
+          return options ? orig.call(fs18, target, options, callback) : orig.call(fs18, target, callback);
         };
       }
       function statFixSync(orig) {
         if (!orig) return orig;
         return function(target, options) {
-          var stats = options ? orig.call(fs17, target, options) : orig.call(fs17, target);
+          var stats = options ? orig.call(fs18, target, options) : orig.call(fs18, target);
           if (stats) {
             if (stats.uid < 0) stats.uid += 4294967296;
             if (stats.gid < 0) stats.gid += 4294967296;
@@ -328,16 +328,16 @@ var require_legacy_streams = __commonJS({
   "node_modules/graceful-fs/legacy-streams.js"(exports, module) {
     var Stream = __require("stream").Stream;
     module.exports = legacy;
-    function legacy(fs17) {
+    function legacy(fs18) {
       return {
         ReadStream,
         WriteStream
       };
-      function ReadStream(path20, options) {
-        if (!(this instanceof ReadStream)) return new ReadStream(path20, options);
+      function ReadStream(path25, options) {
+        if (!(this instanceof ReadStream)) return new ReadStream(path25, options);
         Stream.call(this);
         var self = this;
-        this.path = path20;
+        this.path = path25;
         this.fd = null;
         this.readable = true;
         this.paused = false;
@@ -371,7 +371,7 @@ var require_legacy_streams = __commonJS({
           });
           return;
         }
-        fs17.open(this.path, this.flags, this.mode, function(err, fd) {
+        fs18.open(this.path, this.flags, this.mode, function(err, fd) {
           if (err) {
             self.emit("error", err);
             self.readable = false;
@@ -382,10 +382,10 @@ var require_legacy_streams = __commonJS({
           self._read();
         });
       }
-      function WriteStream(path20, options) {
-        if (!(this instanceof WriteStream)) return new WriteStream(path20, options);
+      function WriteStream(path25, options) {
+        if (!(this instanceof WriteStream)) return new WriteStream(path25, options);
         Stream.call(this);
-        this.path = path20;
+        this.path = path25;
         this.fd = null;
         this.writable = true;
         this.flags = "w";
@@ -410,7 +410,7 @@ var require_legacy_streams = __commonJS({
         this.busy = false;
         this._queue = [];
         if (this.fd === null) {
-          this._open = fs17.open;
+          this._open = fs18.open;
           this._queue.push([this._open, this.path, this.flags, this.mode, void 0]);
           this.flush();
         }
@@ -445,7 +445,7 @@ var require_clone = __commonJS({
 // node_modules/graceful-fs/graceful-fs.js
 var require_graceful_fs = __commonJS({
   "node_modules/graceful-fs/graceful-fs.js"(exports, module) {
-    var fs17 = __require("fs");
+    var fs18 = __require("fs");
     var polyfills = require_polyfills();
     var legacy = require_legacy_streams();
     var clone = require_clone();
@@ -477,12 +477,12 @@ var require_graceful_fs = __commonJS({
         m = "GFS4: " + m.split(/\n/).join("\nGFS4: ");
         console.error(m);
       };
-    if (!fs17[gracefulQueue]) {
+    if (!fs18[gracefulQueue]) {
       queue = global[gracefulQueue] || [];
-      publishQueue(fs17, queue);
-      fs17.close = (function(fs$close) {
+      publishQueue(fs18, queue);
+      fs18.close = (function(fs$close) {
         function close(fd, cb) {
-          return fs$close.call(fs17, fd, function(err) {
+          return fs$close.call(fs18, fd, function(err) {
             if (!err) {
               resetQueue();
             }
@@ -494,48 +494,48 @@ var require_graceful_fs = __commonJS({
           value: fs$close
         });
         return close;
-      })(fs17.close);
-      fs17.closeSync = (function(fs$closeSync) {
+      })(fs18.close);
+      fs18.closeSync = (function(fs$closeSync) {
         function closeSync(fd) {
-          fs$closeSync.apply(fs17, arguments);
+          fs$closeSync.apply(fs18, arguments);
           resetQueue();
         }
         Object.defineProperty(closeSync, previousSymbol, {
           value: fs$closeSync
         });
         return closeSync;
-      })(fs17.closeSync);
+      })(fs18.closeSync);
       if (/\bgfs4\b/i.test(process.env.NODE_DEBUG || "")) {
         process.on("exit", function() {
-          debug2(fs17[gracefulQueue]);
-          __require("assert").equal(fs17[gracefulQueue].length, 0);
+          debug2(fs18[gracefulQueue]);
+          __require("assert").equal(fs18[gracefulQueue].length, 0);
         });
       }
     }
     var queue;
     if (!global[gracefulQueue]) {
-      publishQueue(global, fs17[gracefulQueue]);
+      publishQueue(global, fs18[gracefulQueue]);
     }
-    module.exports = patch(clone(fs17));
-    if (process.env.TEST_GRACEFUL_FS_GLOBAL_PATCH && !fs17.__patched) {
-      module.exports = patch(fs17);
-      fs17.__patched = true;
+    module.exports = patch(clone(fs18));
+    if (process.env.TEST_GRACEFUL_FS_GLOBAL_PATCH && !fs18.__patched) {
+      module.exports = patch(fs18);
+      fs18.__patched = true;
     }
-    function patch(fs18) {
-      polyfills(fs18);
-      fs18.gracefulify = patch;
-      fs18.createReadStream = createReadStream;
-      fs18.createWriteStream = createWriteStream;
-      var fs$readFile = fs18.readFile;
-      fs18.readFile = readFile;
-      function readFile(path20, options, cb) {
+    function patch(fs19) {
+      polyfills(fs19);
+      fs19.gracefulify = patch;
+      fs19.createReadStream = createReadStream;
+      fs19.createWriteStream = createWriteStream;
+      var fs$readFile = fs19.readFile;
+      fs19.readFile = readFile3;
+      function readFile3(path25, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$readFile(path20, options, cb);
-        function go$readFile(path21, options2, cb2, startTime) {
-          return fs$readFile(path21, options2, function(err) {
+        return go$readFile(path25, options, cb);
+        function go$readFile(path26, options2, cb2, startTime) {
+          return fs$readFile(path26, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$readFile, [path21, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$readFile, [path26, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -543,16 +543,16 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$writeFile = fs18.writeFile;
-      fs18.writeFile = writeFile;
-      function writeFile(path20, data, options, cb) {
+      var fs$writeFile = fs19.writeFile;
+      fs19.writeFile = writeFile;
+      function writeFile(path25, data, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$writeFile(path20, data, options, cb);
-        function go$writeFile(path21, data2, options2, cb2, startTime) {
-          return fs$writeFile(path21, data2, options2, function(err) {
+        return go$writeFile(path25, data, options, cb);
+        function go$writeFile(path26, data2, options2, cb2, startTime) {
+          return fs$writeFile(path26, data2, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$writeFile, [path21, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$writeFile, [path26, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -560,17 +560,17 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$appendFile = fs18.appendFile;
+      var fs$appendFile = fs19.appendFile;
       if (fs$appendFile)
-        fs18.appendFile = appendFile;
-      function appendFile(path20, data, options, cb) {
+        fs19.appendFile = appendFile;
+      function appendFile(path25, data, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        return go$appendFile(path20, data, options, cb);
-        function go$appendFile(path21, data2, options2, cb2, startTime) {
-          return fs$appendFile(path21, data2, options2, function(err) {
+        return go$appendFile(path25, data, options, cb);
+        function go$appendFile(path26, data2, options2, cb2, startTime) {
+          return fs$appendFile(path26, data2, options2, function(err) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$appendFile, [path21, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$appendFile, [path26, data2, options2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -578,9 +578,9 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$copyFile = fs18.copyFile;
+      var fs$copyFile = fs19.copyFile;
       if (fs$copyFile)
-        fs18.copyFile = copyFile;
+        fs19.copyFile = copyFile;
       function copyFile(src, dest, flags, cb) {
         if (typeof flags === "function") {
           cb = flags;
@@ -598,34 +598,34 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      var fs$readdir = fs18.readdir;
-      fs18.readdir = readdir;
+      var fs$readdir = fs19.readdir;
+      fs19.readdir = readdir3;
       var noReaddirOptionVersions = /^v[0-5]\./;
-      function readdir(path20, options, cb) {
+      function readdir3(path25, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
-        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path21, options2, cb2, startTime) {
-          return fs$readdir(path21, fs$readdirCallback(
-            path21,
+        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path26, options2, cb2, startTime) {
+          return fs$readdir(path26, fs$readdirCallback(
+            path26,
             options2,
             cb2,
             startTime
           ));
-        } : function go$readdir2(path21, options2, cb2, startTime) {
-          return fs$readdir(path21, options2, fs$readdirCallback(
-            path21,
+        } : function go$readdir2(path26, options2, cb2, startTime) {
+          return fs$readdir(path26, options2, fs$readdirCallback(
+            path26,
             options2,
             cb2,
             startTime
           ));
         };
-        return go$readdir(path20, options, cb);
-        function fs$readdirCallback(path21, options2, cb2, startTime) {
+        return go$readdir(path25, options, cb);
+        function fs$readdirCallback(path26, options2, cb2, startTime) {
           return function(err, files) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
               enqueue([
                 go$readdir,
-                [path21, options2, cb2],
+                [path26, options2, cb2],
                 err,
                 startTime || Date.now(),
                 Date.now()
@@ -640,21 +640,21 @@ var require_graceful_fs = __commonJS({
         }
       }
       if (process.version.substr(0, 4) === "v0.8") {
-        var legStreams = legacy(fs18);
+        var legStreams = legacy(fs19);
         ReadStream = legStreams.ReadStream;
         WriteStream = legStreams.WriteStream;
       }
-      var fs$ReadStream = fs18.ReadStream;
+      var fs$ReadStream = fs19.ReadStream;
       if (fs$ReadStream) {
         ReadStream.prototype = Object.create(fs$ReadStream.prototype);
         ReadStream.prototype.open = ReadStream$open;
       }
-      var fs$WriteStream = fs18.WriteStream;
+      var fs$WriteStream = fs19.WriteStream;
       if (fs$WriteStream) {
         WriteStream.prototype = Object.create(fs$WriteStream.prototype);
         WriteStream.prototype.open = WriteStream$open;
       }
-      Object.defineProperty(fs18, "ReadStream", {
+      Object.defineProperty(fs19, "ReadStream", {
         get: function() {
           return ReadStream;
         },
@@ -664,7 +664,7 @@ var require_graceful_fs = __commonJS({
         enumerable: true,
         configurable: true
       });
-      Object.defineProperty(fs18, "WriteStream", {
+      Object.defineProperty(fs19, "WriteStream", {
         get: function() {
           return WriteStream;
         },
@@ -675,7 +675,7 @@ var require_graceful_fs = __commonJS({
         configurable: true
       });
       var FileReadStream = ReadStream;
-      Object.defineProperty(fs18, "FileReadStream", {
+      Object.defineProperty(fs19, "FileReadStream", {
         get: function() {
           return FileReadStream;
         },
@@ -686,7 +686,7 @@ var require_graceful_fs = __commonJS({
         configurable: true
       });
       var FileWriteStream = WriteStream;
-      Object.defineProperty(fs18, "FileWriteStream", {
+      Object.defineProperty(fs19, "FileWriteStream", {
         get: function() {
           return FileWriteStream;
         },
@@ -696,7 +696,7 @@ var require_graceful_fs = __commonJS({
         enumerable: true,
         configurable: true
       });
-      function ReadStream(path20, options) {
+      function ReadStream(path25, options) {
         if (this instanceof ReadStream)
           return fs$ReadStream.apply(this, arguments), this;
         else
@@ -716,7 +716,7 @@ var require_graceful_fs = __commonJS({
           }
         });
       }
-      function WriteStream(path20, options) {
+      function WriteStream(path25, options) {
         if (this instanceof WriteStream)
           return fs$WriteStream.apply(this, arguments), this;
         else
@@ -734,22 +734,22 @@ var require_graceful_fs = __commonJS({
           }
         });
       }
-      function createReadStream(path20, options) {
-        return new fs18.ReadStream(path20, options);
+      function createReadStream(path25, options) {
+        return new fs19.ReadStream(path25, options);
       }
-      function createWriteStream(path20, options) {
-        return new fs18.WriteStream(path20, options);
+      function createWriteStream(path25, options) {
+        return new fs19.WriteStream(path25, options);
       }
-      var fs$open = fs18.open;
-      fs18.open = open;
-      function open(path20, flags, mode, cb) {
+      var fs$open = fs19.open;
+      fs19.open = open;
+      function open(path25, flags, mode, cb) {
         if (typeof mode === "function")
           cb = mode, mode = null;
-        return go$open(path20, flags, mode, cb);
-        function go$open(path21, flags2, mode2, cb2, startTime) {
-          return fs$open(path21, flags2, mode2, function(err, fd) {
+        return go$open(path25, flags, mode, cb);
+        function go$open(path26, flags2, mode2, cb2, startTime) {
+          return fs$open(path26, flags2, mode2, function(err, fd) {
             if (err && (err.code === "EMFILE" || err.code === "ENFILE"))
-              enqueue([go$open, [path21, flags2, mode2, cb2], err, startTime || Date.now(), Date.now()]);
+              enqueue([go$open, [path26, flags2, mode2, cb2], err, startTime || Date.now(), Date.now()]);
             else {
               if (typeof cb2 === "function")
                 cb2.apply(this, arguments);
@@ -757,20 +757,20 @@ var require_graceful_fs = __commonJS({
           });
         }
       }
-      return fs18;
+      return fs19;
     }
     function enqueue(elem) {
       debug2("ENQUEUE", elem[0].name, elem[1]);
-      fs17[gracefulQueue].push(elem);
+      fs18[gracefulQueue].push(elem);
       retry();
     }
     var retryTimer;
     function resetQueue() {
       var now = Date.now();
-      for (var i = 0; i < fs17[gracefulQueue].length; ++i) {
-        if (fs17[gracefulQueue][i].length > 2) {
-          fs17[gracefulQueue][i][3] = now;
-          fs17[gracefulQueue][i][4] = now;
+      for (var i = 0; i < fs18[gracefulQueue].length; ++i) {
+        if (fs18[gracefulQueue][i].length > 2) {
+          fs18[gracefulQueue][i][3] = now;
+          fs18[gracefulQueue][i][4] = now;
         }
       }
       retry();
@@ -778,9 +778,9 @@ var require_graceful_fs = __commonJS({
     function retry() {
       clearTimeout(retryTimer);
       retryTimer = void 0;
-      if (fs17[gracefulQueue].length === 0)
+      if (fs18[gracefulQueue].length === 0)
         return;
-      var elem = fs17[gracefulQueue].shift();
+      var elem = fs18[gracefulQueue].shift();
       var fn = elem[0];
       var args = elem[1];
       var err = elem[2];
@@ -802,7 +802,7 @@ var require_graceful_fs = __commonJS({
           debug2("RETRY", fn.name, args);
           fn.apply(null, args.concat([startTime]));
         } else {
-          fs17[gracefulQueue].push(elem);
+          fs18[gracefulQueue].push(elem);
         }
       }
       if (retryTimer === void 0) {
@@ -1237,28 +1237,28 @@ var require_mtime_precision = __commonJS({
   "node_modules/proper-lockfile/lib/mtime-precision.js"(exports, module) {
     "use strict";
     var cacheSymbol = /* @__PURE__ */ Symbol();
-    function probe(file, fs17, callback) {
-      const cachedPrecision = fs17[cacheSymbol];
+    function probe(file, fs18, callback) {
+      const cachedPrecision = fs18[cacheSymbol];
       if (cachedPrecision) {
-        return fs17.stat(file, (err, stat) => {
+        return fs18.stat(file, (err, stat3) => {
           if (err) {
             return callback(err);
           }
-          callback(null, stat.mtime, cachedPrecision);
+          callback(null, stat3.mtime, cachedPrecision);
         });
       }
       const mtime = new Date(Math.ceil(Date.now() / 1e3) * 1e3 + 5);
-      fs17.utimes(file, mtime, mtime, (err) => {
+      fs18.utimes(file, mtime, mtime, (err) => {
         if (err) {
           return callback(err);
         }
-        fs17.stat(file, (err2, stat) => {
+        fs18.stat(file, (err2, stat3) => {
           if (err2) {
             return callback(err2);
           }
-          const precision = stat.mtime.getTime() % 1e3 === 0 ? "s" : "ms";
-          Object.defineProperty(fs17, cacheSymbol, { value: precision });
-          callback(null, stat.mtime, precision);
+          const precision = stat3.mtime.getTime() % 1e3 === 0 ? "s" : "ms";
+          Object.defineProperty(fs18, cacheSymbol, { value: precision });
+          callback(null, stat3.mtime, precision);
         });
       });
     }
@@ -1278,8 +1278,8 @@ var require_mtime_precision = __commonJS({
 var require_lockfile = __commonJS({
   "node_modules/proper-lockfile/lib/lockfile.js"(exports, module) {
     "use strict";
-    var path20 = __require("path");
-    var fs17 = require_graceful_fs();
+    var path25 = __require("path");
+    var fs18 = require_graceful_fs();
     var retry = require_retry2();
     var onExit = require_signal_exit();
     var mtimePrecision = require_mtime_precision();
@@ -1289,7 +1289,7 @@ var require_lockfile = __commonJS({
     }
     function resolveCanonicalPath(file, options, callback) {
       if (!options.realpath) {
-        return callback(null, path20.resolve(file));
+        return callback(null, path25.resolve(file));
       }
       options.fs.realpath(file, callback);
     }
@@ -1312,14 +1312,14 @@ var require_lockfile = __commonJS({
         if (options.stale <= 0) {
           return callback(Object.assign(new Error("Lock file is already being held"), { code: "ELOCKED", file }));
         }
-        options.fs.stat(lockfilePath, (err2, stat) => {
+        options.fs.stat(lockfilePath, (err2, stat3) => {
           if (err2) {
             if (err2.code === "ENOENT") {
               return acquireLock(file, { ...options, stale: 0 }, callback);
             }
             return callback(err2);
           }
-          if (!isLockStale(stat, options)) {
+          if (!isLockStale(stat3, options)) {
             return callback(Object.assign(new Error("Lock file is already being held"), { code: "ELOCKED", file }));
           }
           removeLock(file, options, (err3) => {
@@ -1331,8 +1331,8 @@ var require_lockfile = __commonJS({
         });
       });
     }
-    function isLockStale(stat, options) {
-      return stat.mtime.getTime() < Date.now() - options.stale;
+    function isLockStale(stat3, options) {
+      return stat3.mtime.getTime() < Date.now() - options.stale;
     }
     function removeLock(file, options, callback) {
       options.fs.rmdir(getLockFile(file, options), (err) => {
@@ -1350,7 +1350,7 @@ var require_lockfile = __commonJS({
       lock2.updateDelay = lock2.updateDelay || options.update;
       lock2.updateTimeout = setTimeout(() => {
         lock2.updateTimeout = null;
-        options.fs.stat(lock2.lockfilePath, (err, stat) => {
+        options.fs.stat(lock2.lockfilePath, (err, stat3) => {
           const isOverThreshold = lock2.lastUpdate + options.stale < Date.now();
           if (err) {
             if (err.code === "ENOENT" || isOverThreshold) {
@@ -1359,7 +1359,7 @@ var require_lockfile = __commonJS({
             lock2.updateDelay = 1e3;
             return updateLock(file, options);
           }
-          const isMtimeOurs = lock2.mtime.getTime() === stat.mtime.getTime();
+          const isMtimeOurs = lock2.mtime.getTime() === stat3.mtime.getTime();
           if (!isMtimeOurs) {
             return setLockAsCompromised(
               file,
@@ -1410,7 +1410,7 @@ var require_lockfile = __commonJS({
         update: null,
         realpath: true,
         retries: 0,
-        fs: fs17,
+        fs: fs18,
         onCompromised: (err) => {
           throw err;
         },
@@ -1454,7 +1454,7 @@ var require_lockfile = __commonJS({
     }
     function unlock(file, options, callback) {
       options = {
-        fs: fs17,
+        fs: fs18,
         realpath: true,
         ...options
       };
@@ -1476,7 +1476,7 @@ var require_lockfile = __commonJS({
       options = {
         stale: 1e4,
         realpath: true,
-        fs: fs17,
+        fs: fs18,
         ...options
       };
       options.stale = Math.max(options.stale || 0, 2e3);
@@ -1484,11 +1484,11 @@ var require_lockfile = __commonJS({
         if (err) {
           return callback(err);
         }
-        options.fs.stat(getLockFile(file2, options), (err2, stat) => {
+        options.fs.stat(getLockFile(file2, options), (err2, stat3) => {
           if (err2) {
             return err2.code === "ENOENT" ? callback(null, false) : callback(err2);
           }
-          return callback(null, !isLockStale(stat, options));
+          return callback(null, !isLockStale(stat3, options));
         });
       });
     }
@@ -1515,16 +1515,16 @@ var require_lockfile = __commonJS({
 var require_adapter = __commonJS({
   "node_modules/proper-lockfile/lib/adapter.js"(exports, module) {
     "use strict";
-    var fs17 = require_graceful_fs();
-    function createSyncFs(fs18) {
+    var fs18 = require_graceful_fs();
+    function createSyncFs(fs19) {
       const methods = ["mkdir", "realpath", "stat", "rmdir", "utimes"];
-      const newFs = { ...fs18 };
+      const newFs = { ...fs19 };
       methods.forEach((method) => {
         newFs[method] = (...args) => {
           const callback = args.pop();
           let ret;
           try {
-            ret = fs18[`${method}Sync`](...args);
+            ret = fs19[`${method}Sync`](...args);
           } catch (err) {
             return callback(err);
           }
@@ -1562,7 +1562,7 @@ var require_adapter = __commonJS({
     }
     function toSyncOptions(options) {
       options = { ...options };
-      options.fs = createSyncFs(options.fs || fs17);
+      options.fs = createSyncFs(options.fs || fs18);
       if (typeof options.retries === "number" && options.retries > 0 || options.retries && typeof options.retries.retries === "number" && options.retries.retries > 0) {
         throw Object.assign(new Error("Cannot use retries with the sync api"), { code: "ESYNC" });
       }
@@ -1613,8 +1613,10 @@ var require_proper_lockfile = __commonJS({
 });
 
 // src/server/index.ts
+import { execFile as execFile6, spawn } from "node:child_process";
+import { existsSync as existsSync2, mkdirSync as mkdirSync2, openSync } from "node:fs";
 import os2 from "node:os";
-import path19 from "node:path";
+import path24 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/server/store.ts
@@ -1801,6 +1803,11 @@ function resolveModel(raw) {
     approximate: true
   };
 }
+function isPriced(raw) {
+  const canonical = raw ? normalise(raw) : "";
+  if (canonical === "" || /(^|[./])claude/.test(canonical)) return true;
+  return catalog.models[canonical] !== void 0 || catalog.models[canonical.replace(/-\d+$/, "")] !== void 0;
+}
 function pricingFor(raw, promptTokens) {
   return longPromptPricing(raw, promptTokens) ?? resolveModel(raw).pricing;
 }
@@ -1853,9 +1860,14 @@ function costOf(usage, tier) {
 function totalCost(records) {
   let sum = 0;
   for (const record of dedupeUsage(records)) {
+    if (!isPriced(record.model)) continue;
     sum += costOf(record.usage, pricingFor(record.model, promptTokensOf(record.usage)));
   }
   return sum;
+}
+function isPartialTotal(records) {
+  const carries = (r) => tokensOf([r]) > 0;
+  return records.some((r) => !isPriced(r.model) && carries(r)) && records.some((r) => isPriced(r.model) && carries(r));
 }
 function promptTokensOf(usage) {
   return usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
@@ -2105,16 +2117,16 @@ function spawnEventsOf(rec) {
     if (rec.type === "assistant" && b.type === "tool_use" && SUBAGENT_TOOLS.has(b.name ?? "")) {
       if (typeof b.id !== "string" || !rec.uuid) continue;
       const input = b.input && typeof b.input === "object" ? b.input : {};
-      const spawn = { toolUseId: b.id, siblingGroup: rec.uuid, queuedAt: ts };
+      const spawn2 = { toolUseId: b.id, siblingGroup: rec.uuid, queuedAt: ts };
       const name = str(input.name);
       const description = str(input.description);
       const agentType = str(input.subagent_type);
       const model = str(input.model);
-      if (name) spawn.name = name;
-      if (description) spawn.description = description;
-      if (agentType) spawn.agentType = agentType;
-      if (model) spawn.model = model;
-      events.push({ kind: "dispatch", spawn });
+      if (name) spawn2.name = name;
+      if (description) spawn2.description = description;
+      if (agentType) spawn2.agentType = agentType;
+      if (model) spawn2.model = model;
+      events.push({ kind: "dispatch", spawn: spawn2 });
     } else if (rec.type === "user" && b.type === "tool_result" && typeof b.tool_use_id === "string") {
       if (result?.status === "teammate_spawned" || typeof result?.teammate_id === "string" || typeof result?.runId === "string") {
         events.push({ kind: "retract", toolUseId: b.tool_use_id });
@@ -2150,12 +2162,12 @@ function applySpawnEvents(fold, events) {
     }
     const at = fold.at.get(event.toolUseId) ?? (event.agentId !== void 0 ? fold.spawns.findIndex((sp) => sp.agentId === event.agentId) : -1);
     if (at === void 0 || at < 0) continue;
-    const spawn = fold.spawns[at];
-    if (event.agentId) spawn.agentId = event.agentId;
-    if (event.returnedAt !== void 0) spawn.returnedAt = event.returnedAt;
-    if (event.failed) spawn.failed = true;
+    const spawn2 = fold.spawns[at];
+    if (event.agentId) spawn2.agentId = event.agentId;
+    if (event.returnedAt !== void 0) spawn2.returnedAt = event.returnedAt;
+    if (event.failed) spawn2.failed = true;
     const summary = event.returnedSummary ?? (event.content === void 0 ? void 0 : flatten(event.content));
-    if (summary) spawn.returnedSummary = cap2(summary);
+    if (summary) spawn2.returnedSummary = cap2(summary);
   }
 }
 function bearsContext(rec) {
@@ -2192,50 +2204,50 @@ function foldSubagentRecords(fold, records) {
   }
   if (moved) fold.contextTokens = contextOccupancy(records);
 }
-function stateOf(spawn, digest) {
-  if (spawn.failed) return "failed";
-  if (spawn.returnedAt !== void 0) return "returned";
+function stateOf(spawn2, digest) {
+  if (spawn2.failed) return "failed";
+  if (spawn2.returnedAt !== void 0) return "returned";
   return digest && digest.records > 0 ? "running" : "queued";
 }
 function nodesOf(spawns, agent, parent, depth, facts, seen, deps = {}) {
   const out = [];
   for (let i = 0; i < spawns.length; i++) {
-    const spawn = spawns[i];
-    if (seen.has(spawn.toolUseId)) continue;
-    seen.add(spawn.toolUseId);
-    const found = facts.get(spawn.toolUseId);
+    const spawn2 = spawns[i];
+    if (seen.has(spawn2.toolUseId)) continue;
+    seen.add(spawn2.toolUseId);
+    const found = facts.get(spawn2.toolUseId);
     const digest = found?.digest;
     const started = digest && digest.records > 0 ? digest.startedAt : void 0;
     const node = {
-      toolUseId: spawn.toolUseId,
-      name: found?.meta?.name ?? spawn.name ?? spawn.description ?? found?.agentId ?? spawn.agentId ?? spawn.toolUseId,
+      toolUseId: spawn2.toolUseId,
+      name: found?.meta?.name ?? spawn2.name ?? spawn2.description ?? found?.agentId ?? spawn2.agentId ?? spawn2.toolUseId,
       agent,
       parent,
       depth,
       spawnIndex: i,
-      siblingGroup: spawn.siblingGroup,
-      state: stateOf(spawn, digest),
-      queuedAt: spawn.queuedAt,
-      children: nodesOf(digest?.spawns ?? [], agent, spawn.toolUseId, depth + 1, facts, seen, deps)
+      siblingGroup: spawn2.siblingGroup,
+      state: stateOf(spawn2, digest),
+      queuedAt: spawn2.queuedAt,
+      children: nodesOf(digest?.spawns ?? [], agent, spawn2.toolUseId, depth + 1, facts, seen, deps)
     };
-    const agentId = found?.agentId ?? spawn.agentId;
-    const agentType = found?.meta?.agentType ?? spawn.agentType;
-    const model = found?.meta?.model ?? spawn.model;
-    const description = spawn.description ?? found?.meta?.description;
+    const agentId = found?.agentId ?? spawn2.agentId;
+    const agentType = found?.meta?.agentType ?? spawn2.agentType;
+    const model = found?.meta?.model ?? spawn2.model;
+    const description = spawn2.description ?? found?.meta?.description;
     if (agentId) node.agentId = agentId;
     if (agentType) node.agentType = agentType;
     if (model) node.model = model;
     if (description) node.description = description;
-    const work = workOf({ dispatched: description || spawn.name || found?.meta?.name });
+    const work = workOf({ dispatched: description || spawn2.name || found?.meta?.name });
     if (work) node.work = work;
     const where = whereOf(digest?.where, deps.sessionFolder ?? "", deps.repoOf ?? (() => void 0));
     if (where) node.where = where;
     if (started !== void 0) node.startedAt = started;
-    if (spawn.returnedAt !== void 0) {
-      node.returnedAt = spawn.returnedAt;
-      node.durationMs = spawn.returnedAt - (started ?? spawn.queuedAt);
+    if (spawn2.returnedAt !== void 0) {
+      node.returnedAt = spawn2.returnedAt;
+      node.durationMs = spawn2.returnedAt - (started ?? spawn2.queuedAt);
     }
-    if (spawn.returnedSummary) node.returnedSummary = spawn.returnedSummary;
+    if (spawn2.returnedSummary) node.returnedSummary = spawn2.returnedSummary;
     if (digest && digest.records > 0) {
       node.tokens = digest.tokens;
       if (digest.costUsd !== void 0) node.costUsd = digest.costUsd;
@@ -2459,7 +2471,8 @@ function usageFrom(rows) {
   const recs = [];
   for (const e of rows) for (const r of recordsOf(e.payload)) if (r != null) recs.push(r);
   const usage = dedupeUsage(usageRecordsOf(recs));
-  return { costUsd: totalCost(usage), tokens: tokensOf(usage), split: splitTok(usage) };
+  const partial = isPartialTotal(usage);
+  return { costUsd: totalCost(usage), tokens: tokensOf(usage), split: splitTok(usage), ...partial ? { partial: true } : {} };
 }
 function withTotals(e, totals) {
   return { ...e, payload: { ...e.payload, totals } };
@@ -2639,14 +2652,14 @@ function migrateLegacyLog(dbPath, runId) {
         }
       }
       const have = new Set(existing.map(rowKey));
-      const fresh = legacy.filter((e) => !have.has(rowKey(e)));
-      if (fresh.length === 0) continue;
+      const fresh2 = legacy.filter((e) => !have.has(rowKey(e)));
+      if (fresh2.length === 0) continue;
       const out = [];
       let l = 0;
       let n = 0;
-      while (l < fresh.length || n < existing.length) {
-        const takeLegacy = n >= existing.length || l < fresh.length && fresh[l].ts <= existing[n].ts;
-        out.push(takeLegacy ? fresh[l++] : existing[n++]);
+      while (l < fresh2.length || n < existing.length) {
+        const takeLegacy = n >= existing.length || l < fresh2.length && fresh2[l].ts <= existing[n].ts;
+        out.push(takeLegacy ? fresh2[l++] : existing[n++]);
       }
       writeFileSync(tmp, out.map((e, i) => encode({ ...e, seq: i + 1 }, team)).join(""));
       if (sizeOf(file) !== before) {
@@ -2655,7 +2668,7 @@ function migrateLegacyLog(dbPath, runId) {
         continue;
       }
       renameSync(tmp, file);
-      recovered += fresh.length;
+      recovered += fresh2.length;
       touched++;
     } catch (err) {
       logError(`migrating ${team}`, err);
@@ -3070,20 +3083,20 @@ function describeTool(name, input) {
 }
 function lineDiff(oldText, newText) {
   const oldLines = oldText.split("\n");
-  const newLines = newText.split("\n");
+  const newLines2 = newText.split("\n");
   const n = oldLines.length;
-  const m = newLines.length;
+  const m = newLines2.length;
   const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
   for (let i2 = n - 1; i2 >= 0; i2--) {
     for (let j2 = m - 1; j2 >= 0; j2--) {
-      dp[i2][j2] = oldLines[i2] === newLines[j2] ? dp[i2 + 1][j2 + 1] + 1 : Math.max(dp[i2 + 1][j2], dp[i2][j2 + 1]);
+      dp[i2][j2] = oldLines[i2] === newLines2[j2] ? dp[i2 + 1][j2 + 1] + 1 : Math.max(dp[i2 + 1][j2], dp[i2][j2 + 1]);
     }
   }
   const ops = [];
   let i = 0;
   let j = 0;
   while (i < n && j < m) {
-    if (oldLines[i] === newLines[j]) {
+    if (oldLines[i] === newLines2[j]) {
       ops.push({ sign: " ", text: oldLines[i] });
       i++;
       j++;
@@ -3091,12 +3104,12 @@ function lineDiff(oldText, newText) {
       ops.push({ sign: "-", text: oldLines[i] });
       i++;
     } else {
-      ops.push({ sign: "+", text: newLines[j] });
+      ops.push({ sign: "+", text: newLines2[j] });
       j++;
     }
   }
   while (i < n) ops.push({ sign: "-", text: oldLines[i++] });
-  while (j < m) ops.push({ sign: "+", text: newLines[j++] });
+  while (j < m) ops.push({ sign: "+", text: newLines2[j++] });
   return ops;
 }
 var LCS_CELL_BUDGET = 5e5;
@@ -3598,6 +3611,7 @@ function project(events, readOnly, now = Date.now(), deps = {}) {
     (c) => c.expiresAt === void 0 || c.expiresAt > Date.now()
   );
   let totalTokens = 0;
+  let costPartial = false;
   const liveMembers = config ? new Set(config.members.map((m) => m.name)) : null;
   const firstRecordAt = (recs) => {
     for (const rec of recs ?? []) {
@@ -3628,6 +3642,7 @@ function project(events, readOnly, now = Date.now(), deps = {}) {
     const carried = usageTotals.get(id.name);
     const usage = carried ? [] : dedupeUsage(usageRecordsOf(recs));
     totalTokens += carried ? carried.tokens : tokensOf(usage);
+    if (carried ? carried.partial : isPartialTotal(usage)) costPartial = true;
     const tail = [];
     let have = 0;
     for (let i = recs.length - 1; i >= 0 && have < PROJECTED_TRANSCRIPT_LINES; i--) {
@@ -3751,6 +3766,7 @@ function project(events, readOnly, now = Date.now(), deps = {}) {
     startedAt: config?.createdAt ?? agents.find((a) => a.isLead)?.startedAt ?? 0,
     totalTokens: totalTokens + taskCallTokens,
     totalCostUsd: agents.reduce((sum, a) => sum + a.costUsd, 0) + taskCallCostUsd,
+    ...costPartial ? { costPartial: true } : {},
     rateLimits,
     agents,
     tasks,
@@ -4124,16 +4140,16 @@ async function runClaude(prompt) {
   const raw = JSON.parse(stdout);
   const text = typeof raw.result === "string" ? raw.result : "";
   if (raw.is_error === true || text === "") throw new Error("claude -p returned no text");
-  const num3 = (v) => typeof v === "number" && Number.isFinite(v) ? v : 0;
+  const num4 = (v) => typeof v === "number" && Number.isFinite(v) ? v : 0;
   return {
     text,
     model: Object.keys(raw.modelUsage ?? {})[0] ?? BRIEF_MODEL,
     // Every class of input token, not the bare `input_tokens`: the CLI's own
     // system prompt arrives as cache traffic, so a run that read 44k reports 10
     // on that field alone — a wrong readout rather than a terse one.
-    in: num3(raw.usage?.input_tokens) + num3(raw.usage?.cache_creation_input_tokens) + num3(raw.usage?.cache_read_input_tokens),
-    out: num3(raw.usage?.output_tokens),
-    costUsd: num3(raw.total_cost_usd)
+    in: num4(raw.usage?.input_tokens) + num4(raw.usage?.cache_creation_input_tokens) + num4(raw.usage?.cache_read_input_tokens),
+    out: num4(raw.usage?.output_tokens),
+    costUsd: num4(raw.total_cost_usd)
   };
 }
 function createBriefs(deps) {
@@ -5210,8 +5226,8 @@ function mergeHookBlock(settings, port) {
   const block = hookBlock(port);
   const existing = settings.hooks ?? {};
   const hooks = {};
-  for (const [event, entries] of Object.entries(existing)) {
-    const kept = (Array.isArray(entries) ? entries : []).filter((e) => !isConsoleEntry(e));
+  for (const [event, entries2] of Object.entries(existing)) {
+    const kept = (Array.isArray(entries2) ? entries2 : []).filter((e) => !isConsoleEntry(e));
     if (kept.length > 0 || !["TaskCreated", "TaskCompleted"].includes(event)) hooks[event] = kept;
   }
   for (const event of HOOK_EVENTS) {
@@ -5225,8 +5241,8 @@ function mergeHookBlock(settings, port) {
     env: { ...settings.env ?? {}, ...block.env }
   };
 }
-function keptStatusLine(existing, ours, route) {
-  if (existing === void 0 || isConsoleStatusLine(existing, route)) return ours;
+function keptStatusLine(existing, ours2, route) {
+  if (existing === void 0 || isConsoleStatusLine(existing, route)) return ours2;
   return existing;
 }
 function removeHookBlock(settings) {
@@ -5234,8 +5250,8 @@ function removeHookBlock(settings) {
   const existing = settings.hooks;
   if (existing) {
     const hooks = {};
-    for (const [event, entries] of Object.entries(existing)) {
-      const kept = (Array.isArray(entries) ? entries : []).filter((e) => !isConsoleEntry(e));
+    for (const [event, entries2] of Object.entries(existing)) {
+      const kept = (Array.isArray(entries2) ? entries2 : []).filter((e) => !isConsoleEntry(e));
       if (kept.length > 0) hooks[event] = kept;
     }
     if (Object.keys(hooks).length > 0) out.hooks = hooks;
@@ -5355,13 +5371,137 @@ async function runSetup(opts) {
   return lines.join("\n");
 }
 
+// src/server/setup-cursor.ts
+import { promises as fs7 } from "node:fs";
+import path8 from "node:path";
+var CURSOR_HOOK_EVENTS = [
+  "sessionStart",
+  "sessionEnd",
+  "beforeSubmitPrompt",
+  "preToolUse",
+  "postToolUse",
+  "postToolUseFailure",
+  "afterAgentResponse",
+  "stop"
+];
+var MARK = "?harness=cursor";
+var CURSOR_BACKUP_FILE = "team8-ai.backup.json";
+var quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
+var ours = (e) => typeof e?.command === "string" && e.command.includes(MARK);
+function cursorHookCommand(port, restartScript) {
+  return `curl -sS -m 2 -X POST -H 'content-type: application/json' --data-binary @- '127.0.0.1:${port}/hook${MARK}' >/dev/null 2>&1 || OCTO_PORT=${port} ${quote(restartScript)} >/dev/null 2>&1; printf '{}'`;
+}
+function mergeCursorHooks(file, port, restartScript) {
+  const hooks = { ...file.hooks ?? {} };
+  for (const event of CURSOR_HOOK_EVENTS) {
+    const theirs = (Array.isArray(hooks[event]) ? hooks[event] : []).filter((e) => !ours(e));
+    hooks[event] = [...theirs, { command: cursorHookCommand(port, restartScript), timeout: 5 }];
+  }
+  return { ...file, version: file.version ?? 1, hooks };
+}
+function removeCursorHooks(file) {
+  const hooks = {};
+  for (const [event, entries2] of Object.entries(file.hooks ?? {})) {
+    const left = Array.isArray(entries2) ? entries2.filter((e) => !ours(e)) : entries2;
+    if (!Array.isArray(left) || left.length > 0) hooks[event] = left;
+  }
+  return { ...file, hooks };
+}
+var isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function holdsOurs(file) {
+  return Object.values(file.hooks ?? {}).some((entries2) => Array.isArray(entries2) && entries2.some(ours));
+}
+function linkEntries(file) {
+  return Object.entries(file.hooks ?? {}).flatMap(
+    ([event, entries2]) => Array.isArray(entries2) ? entries2.flatMap((e) => !ours(e) && typeof e?.command === "string" && e.command.includes("://") ? [`  ${event}: ${e.command}`] : []) : []
+  );
+}
+function linkWarning(file, hooksPath) {
+  const found = linkEntries(file);
+  if (found.length === 0) return [];
+  return [
+    `Cursor ignores this whole file, team8-ai's entries included, while any command in it holds "://". These are not team8-ai's, so they stay as they are; change them in ${hooksPath} for any hook in it to run:`,
+    ...found,
+    ""
+  ];
+}
+async function runCursorSetup(opts) {
+  if (!opts.uninstall && !await opts.hasCli()) {
+    return "cursor-agent is not on your PATH: install Cursor\u2019s CLI first. Nothing was written.";
+  }
+  let text;
+  try {
+    text = await fs7.readFile(opts.hooksPath, "utf8");
+  } catch {
+    text = void 0;
+  }
+  let current = {};
+  if (text !== void 0) {
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return `${opts.hooksPath} is not valid JSON; fix it first. Nothing was written.`;
+    }
+    if (!isObject(parsed) || parsed.hooks !== void 0 && !isObject(parsed.hooks)) {
+      return `${opts.hooksPath} is not a hooks file (an object whose "hooks" is an object); fix it first. Nothing was written.`;
+    }
+    current = parsed;
+  }
+  if (opts.uninstall && !holdsOurs(current)) {
+    return `${text === void 0 ? `There is no ${opts.hooksPath}` : `${opts.hooksPath} holds none of team8-ai's entries`}; nothing was written.`;
+  }
+  const next = opts.uninstall ? removeCursorHooks(current) : mergeCursorHooks(current, opts.port, opts.restartScript);
+  const lines = opts.uninstall ? [`This removes team8-ai's entries (commands holding ${MARK}) from ${opts.hooksPath}; every other entry stays.`, ""] : [
+    `These entries go into ${opts.hooksPath}, beside the ones already there:`,
+    "",
+    JSON.stringify(Object.fromEntries(CURSOR_HOOK_EVENTS.map((e) => [e, [{ command: cursorHookCommand(opts.port, opts.restartScript), timeout: 5 }]])), null, 2),
+    ""
+  ];
+  lines.push(...linkWarning(next, opts.hooksPath));
+  if (!opts.confirm) {
+    lines.push("nothing was written \u2014 re-run with --yes to apply.");
+    return lines.join("\n");
+  }
+  const dir = path8.dirname(opts.hooksPath);
+  const backup = path8.join(dir, CURSOR_BACKUP_FILE);
+  await fs7.mkdir(dir, { recursive: true });
+  const keepBackup = holdsOurs(current) && await fs7.access(backup).then(() => true, () => false);
+  if (text !== void 0 && !keepBackup) await atomicWrite(backup, text);
+  await atomicWrite(opts.hooksPath, `${JSON.stringify(next, null, 2)}
+`);
+  const backedUp = text === void 0 ? "" : keepBackup ? ` The copy from before team8-ai was installed stays in ${CURSOR_BACKUP_FILE} beside it.` : ` A copy of the file as it was is in ${CURSOR_BACKUP_FILE} beside it.`;
+  lines.push(`${opts.uninstall ? "removed." : "written."}${backedUp}`);
+  return lines.join("\n");
+}
+
+// src/server/console-cmd.ts
+async function runConsole(opts) {
+  const url = `http://127.0.0.1:${opts.port}/`;
+  const log = opts.log ?? ((l) => console.log(l));
+  if (!await opts.isUp()) {
+    opts.start();
+    const until = Date.now() + (opts.waitMs ?? 15e3);
+    while (!await opts.isUp()) {
+      if (Date.now() > until) {
+        log(`the console did not start on port ${opts.port}; see ${opts.logPath}`);
+        return 1;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+  opts.open(url);
+  log(url);
+  return 0;
+}
+
 // src/server/measure/cli.ts
 import { execFile as execFile4 } from "node:child_process";
 import { promisify as promisify3 } from "node:util";
 
 // src/server/measure/load.ts
-import { promises as fs7 } from "node:fs";
-import path8 from "node:path";
+import { promises as fs8 } from "node:fs";
+import path9 from "node:path";
 
 // src/server/measure/classify.ts
 var BASH_RULES = [
@@ -5529,7 +5669,7 @@ function rolesFromLead(lines) {
   return roles;
 }
 async function readLines(file) {
-  return (await fs7.readFile(file, "utf8")).split("\n");
+  return (await fs8.readFile(file, "utf8")).split("\n");
 }
 async function firstTimestamp(file) {
   for (const line of await readLines(file)) {
@@ -5539,29 +5679,29 @@ async function firstTimestamp(file) {
   return Infinity;
 }
 async function findSession(claudeHome, sessionId) {
-  const projects = path8.join(claudeHome, "projects");
+  const projects = path9.join(claudeHome, "projects");
   let dirs;
   try {
-    dirs = await fs7.readdir(projects);
+    dirs = await fs8.readdir(projects);
   } catch {
     return null;
   }
   for (const dir of dirs) {
-    const lead = path8.join(projects, dir, `${sessionId}.jsonl`);
+    const lead = path9.join(projects, dir, `${sessionId}.jsonl`);
     try {
-      await fs7.access(lead);
+      await fs8.access(lead);
     } catch {
       continue;
     }
     const roles = rolesFromLead(await readLines(lead));
-    const subdir = path8.join(projects, dir, sessionId, "subagents");
+    const subdir = path9.join(projects, dir, sessionId, "subagents");
     let files = [];
     try {
-      files = (await fs7.readdir(subdir)).filter((f) => f.endsWith(".jsonl")).sort();
+      files = (await fs8.readdir(subdir)).filter((f) => f.endsWith(".jsonl")).sort();
     } catch {
     }
     const firstAt = /* @__PURE__ */ new Map();
-    for (const file of files) firstAt.set(file, await firstTimestamp(path8.join(subdir, file)));
+    for (const file of files) firstAt.set(file, await firstTimestamp(path9.join(subdir, file)));
     files.sort((a, b) => firstAt.get(a) - firstAt.get(b) || 0);
     const seen = /* @__PURE__ */ new Map();
     const agents = [];
@@ -5569,7 +5709,7 @@ async function findSession(claudeHome, sessionId) {
       let name = SUBAGENT_FILE.exec(file)?.[1] ?? file.replace(/\.jsonl$/, "");
       let agentType = "";
       try {
-        const meta = JSON.parse(await fs7.readFile(path8.join(subdir, file.replace(/\.jsonl$/, ".meta.json")), "utf8"));
+        const meta = JSON.parse(await fs8.readFile(path9.join(subdir, file.replace(/\.jsonl$/, ".meta.json")), "utf8"));
         if (typeof meta.name === "string") name = meta.name;
         if (typeof meta.agentType === "string") agentType = meta.agentType;
       } catch {
@@ -5577,7 +5717,7 @@ async function findSession(claudeHome, sessionId) {
       const role = roles.get(name) ?? roleOf2(agentType);
       const n = (seen.get(name) ?? 0) + 1;
       seen.set(name, n);
-      agents.push({ name: n > 1 ? `${name}#${n}` : name, role, path: path8.join(subdir, file) });
+      agents.push({ name: n > 1 ? `${name}#${n}` : name, role, path: path9.join(subdir, file) });
     }
     return { sessionId, lead, agents };
   }
@@ -5587,12 +5727,12 @@ async function withoutCopiedHistory(lead, lines) {
   const ids = lines.map((l) => parseLine(l)?.uuid);
   const uuids = ids.filter((u) => !!u);
   if (!uuids.length) return lines;
-  const dir = path8.dirname(lead);
+  const dir = path9.dirname(lead);
   const copied = /* @__PURE__ */ new Set();
-  for (const file of await fs7.readdir(dir)) {
-    const sibling = path8.join(dir, file);
+  for (const file of await fs8.readdir(dir)) {
+    const sibling = path9.join(dir, file);
     if (!file.endsWith(".jsonl") || sibling === lead) continue;
-    const bytes = await fs7.readFile(sibling);
+    const bytes = await fs8.readFile(sibling);
     if (!bytes.includes(uuids[0])) continue;
     const theirs = new Set(bytes.toString("utf8").split("\n").map((l) => parseLine(l)?.uuid));
     const own = uuids.findIndex((u) => !theirs.has(u));
@@ -5889,7 +6029,7 @@ async function runMeasure(opts, out) {
 }
 
 // src/server/harness/claude/index.ts
-import path17 from "node:path";
+import path18 from "node:path";
 
 // src/shared/harness.ts
 var HARNESS_IDS = ["claude", "codex", "cursor"];
@@ -5904,7 +6044,22 @@ var CLAUDE_CAPABILITIES = {
   exactTimestamps: true,
   brief: true
 };
+var CURSOR_CAPABILITIES = {
+  teams: false,
+  workflows: false,
+  messaging: false,
+  approvals: false,
+  tasks: false,
+  tokenUsage: true,
+  cost: false,
+  exactTimestamps: false,
+  brief: false,
+  usageNote: "Tokens counted while the console was running"
+};
 var SEPARATOR = "__";
+function sessionKey(harness, id) {
+  return harness === "claude" ? id : `${harness}${SEPARATOR}${id}`;
+}
 function parseSessionKey(key2) {
   const at = key2.indexOf(SEPARATOR);
   const harness = HARNESS_IDS.find((h) => h !== "claude" && h === key2.slice(0, at));
@@ -5914,8 +6069,8 @@ function parseSessionKey(key2) {
 
 // src/server/harness/claude/discovery.ts
 import { execFile as execFile5 } from "node:child_process";
-import { promises as fs10 } from "node:fs";
-import path11 from "node:path";
+import { promises as fs11 } from "node:fs";
+import path12 from "node:path";
 import { promisify as promisify4 } from "node:util";
 
 // src/shared/session-mode.ts
@@ -5930,13 +6085,13 @@ function higherMode(a, b) {
 }
 
 // src/server/harness/claude/agent-files.ts
-import { promises as fs8 } from "node:fs";
-import path9 from "node:path";
+import { promises as fs9 } from "node:fs";
+import path10 from "node:path";
 var AGENT_FILE = /^(agent-.+?)\.(jsonl|meta\.json)$/;
 var verdicts = /* @__PURE__ */ new Map();
 async function entriesOf(dir) {
   try {
-    return await fs8.readdir(dir);
+    return await fs9.readdir(dir);
   } catch {
     return [];
   }
@@ -5945,7 +6100,7 @@ async function isTeammate(sidecar) {
   const known = verdicts.get(sidecar);
   if (known !== void 0) return known;
   try {
-    const meta = JSON.parse(await fs8.readFile(sidecar, "utf8"));
+    const meta = JSON.parse(await fs9.readFile(sidecar, "utf8"));
     const verdict = meta.taskKind === "in_process_teammate";
     verdicts.set(sidecar, verdict);
     return verdict;
@@ -5956,7 +6111,7 @@ async function isTeammate(sidecar) {
 async function agentFilesOf(sessionDir) {
   const count = { teammates: 0, subagents: 0 };
   if (!sessionDir) return count;
-  const dir = path9.join(sessionDir, "subagents");
+  const dir = path10.join(sessionDir, "subagents");
   const transcripts = /* @__PURE__ */ new Set();
   const sidecars = /* @__PURE__ */ new Set();
   for (const entry of await entriesOf(dir)) {
@@ -5964,7 +6119,7 @@ async function agentFilesOf(sessionDir) {
     if (match) (match[2] === "jsonl" ? transcripts : sidecars).add(match[1]);
   }
   for (const agent of /* @__PURE__ */ new Set([...transcripts, ...sidecars])) {
-    const teammate = sidecars.has(agent) && await isTeammate(path9.join(dir, `${agent}.meta.json`));
+    const teammate = sidecars.has(agent) && await isTeammate(path10.join(dir, `${agent}.meta.json`));
     if (teammate) count.teammates += 1;
     else if (transcripts.has(agent)) count.subagents += 1;
   }
@@ -5972,15 +6127,15 @@ async function agentFilesOf(sessionDir) {
 }
 async function ranWorkflow(sessionDir) {
   if (!sessionDir) return false;
-  const journals = await entriesOf(path9.join(sessionDir, "subagents", "workflows"));
+  const journals = await entriesOf(path10.join(sessionDir, "subagents", "workflows"));
   if (journals.some((e) => e.startsWith("wf_"))) return true;
-  const snapshots = await entriesOf(path9.join(sessionDir, "workflows"));
+  const snapshots = await entriesOf(path10.join(sessionDir, "workflows"));
   return snapshots.some((e) => /^wf_.*\.json$/.test(e));
 }
 
 // src/server/harness/claude/transcript-meta.ts
-import { promises as fs9 } from "node:fs";
-import path10 from "node:path";
+import { promises as fs10 } from "node:fs";
+import path11 from "node:path";
 var transcriptFacts = /* @__PURE__ */ new Map();
 function lastRecordField(buf, type, key2) {
   const marker = `"type":"${type}"`;
@@ -6074,7 +6229,7 @@ var HEAD_WINDOW = 64 * 1024;
 async function transcriptMeta(file) {
   let size;
   try {
-    size = (await fs9.stat(file)).size;
+    size = (await fs10.stat(file)).size;
   } catch {
     return {};
   }
@@ -6090,14 +6245,14 @@ async function transcriptMeta(file) {
     facts.spoke = facts.spoke || ask.spoke;
   };
   if (size > offset) {
-    const handle = await fs9.open(file, "r");
+    const handle = await fs10.open(file, "r");
     try {
       if (first && offset > 0) {
         const head = Buffer.alloc(Math.min(HEAD_WINDOW, size));
         await handle.read(head, 0, head.length, 0);
         facts.entrypoint = firstEntrypoint(head);
         learnAsk(head);
-        facts.cwd = lastCwds(head, path10.basename(path10.dirname(file))).filedUnder;
+        facts.cwd = lastCwds(head, path11.basename(path11.dirname(file))).filedUnder;
       }
       let read2 = Buffer.alloc(size - offset);
       await handle.read(read2, 0, read2.length, offset);
@@ -6115,7 +6270,7 @@ async function transcriptMeta(file) {
       const foundBranch = lastBranch(whole);
       facts.branch = foundBranch === null ? void 0 : foundBranch ?? facts.branch;
       facts.mode = lastDecidedMode(whole) ?? facts.mode;
-      const cwds = lastCwds(whole, path10.basename(path10.dirname(file)));
+      const cwds = lastCwds(whole, path11.basename(path11.dirname(file)));
       facts.cwd = cwds.filedUnder ?? facts.cwd;
       facts.lastCwd = cwds.last ?? facts.lastCwd;
       if (first && offset === 0) facts.entrypoint = firstEntrypoint(whole);
@@ -6149,21 +6304,21 @@ async function readSessions(sessionsRoot) {
     cwds: /* @__PURE__ */ new Map(),
     unreadable: /* @__PURE__ */ new Set()
   };
-  let entries;
+  let entries2;
   try {
-    entries = await fs10.readdir(sessionsRoot);
+    entries2 = await fs11.readdir(sessionsRoot);
   } catch (err) {
     if (err.code !== "ENOENT") facts.folderError = err;
     return facts;
   }
   const unread = [];
   const docs = [];
-  for (const entry of entries) {
+  for (const entry of entries2) {
     if (!entry.endsWith(".json")) continue;
-    const doc = await readJsonSafe(path11.join(sessionsRoot, entry));
+    const doc = await readJsonSafe(path12.join(sessionsRoot, entry));
     if (doc === null) {
       const pid = SIDECAR_FILE.exec(entry)?.[1];
-      if (pid && !await isGone(path11.join(sessionsRoot, entry))) unread.push(Number(pid));
+      if (pid && !await isGone(path12.join(sessionsRoot, entry))) unread.push(Number(pid));
       continue;
     }
     if (typeof doc.sessionId !== "string") continue;
@@ -6185,7 +6340,7 @@ async function readSessions(sessionsRoot) {
 }
 async function isGone(file) {
   try {
-    await fs10.stat(file);
+    await fs11.stat(file);
     return false;
   } catch (err) {
     return err.code === "ENOENT";
@@ -6194,7 +6349,7 @@ async function isGone(file) {
 async function branchOf(cwd) {
   if (!cwd) return void 0;
   try {
-    const head = await fs10.readFile(path11.join(cwd, ".git", "HEAD"), "utf8");
+    const head = await fs11.readFile(path12.join(cwd, ".git", "HEAD"), "utf8");
     const ref = /^ref:\s+refs\/heads\/(.+)$/m.exec(head.trim());
     return ref ? ref[1] : void 0;
   } catch {
@@ -6222,16 +6377,16 @@ function parseShortstat(out) {
 }
 async function lastActivityOf(teamDir, configMtimeMs) {
   let latest = configMtimeMs;
-  let entries;
+  let entries2;
   try {
-    entries = await fs10.readdir(path11.join(teamDir, "inboxes"));
+    entries2 = await fs11.readdir(path12.join(teamDir, "inboxes"));
   } catch {
     return latest;
   }
-  for (const entry of entries) {
+  for (const entry of entries2) {
     if (!entry.endsWith(".json")) continue;
     try {
-      const st = await fs10.stat(path11.join(teamDir, "inboxes", entry));
+      const st = await fs11.stat(path12.join(teamDir, "inboxes", entry));
       if (st.mtimeMs > latest) latest = st.mtimeMs;
     } catch {
     }
@@ -6240,18 +6395,18 @@ async function lastActivityOf(teamDir, configMtimeMs) {
 }
 async function workflowOf(sessionDir, now) {
   if (!sessionDir) return void 0;
-  const runsDir = path11.join(sessionDir, "subagents", "workflows");
-  let entries;
+  const runsDir = path12.join(sessionDir, "subagents", "workflows");
+  let entries2;
   try {
-    entries = await fs10.readdir(runsDir);
+    entries2 = await fs11.readdir(runsDir);
   } catch {
     return void 0;
   }
   let runId = "";
   let journalMtimeMs = 0;
-  for (const entry of entries) {
+  for (const entry of entries2) {
     try {
-      const st = await fs10.stat(path11.join(runsDir, entry, "journal.jsonl"));
+      const st = await fs11.stat(path12.join(runsDir, entry, "journal.jsonl"));
       if (st.mtimeMs > journalMtimeMs) {
         journalMtimeMs = st.mtimeMs;
         runId = entry;
@@ -6260,10 +6415,10 @@ async function workflowOf(sessionDir, now) {
     }
   }
   if (!runId) return void 0;
-  const snapshot = path11.join(sessionDir, "workflows", `${runId}.json`);
+  const snapshot = path12.join(sessionDir, "workflows", `${runId}.json`);
   let ended = false;
   try {
-    ended = (await fs10.stat(snapshot)).isFile();
+    ended = (await fs11.stat(snapshot)).isFile();
   } catch {
   }
   const name = ended ? await workflowNameOf(snapshot) : void 0;
@@ -6275,7 +6430,7 @@ async function workflowOf(sessionDir, now) {
 }
 async function workflowNameOf(snapshot) {
   try {
-    const raw = JSON.parse(await fs10.readFile(snapshot, "utf8"));
+    const raw = JSON.parse(await fs11.readFile(snapshot, "utf8"));
     return typeof raw.workflowName === "string" && raw.workflowName ? raw.workflowName : void 0;
   } catch {
     return void 0;
@@ -6283,19 +6438,19 @@ async function workflowNameOf(snapshot) {
 }
 async function entryIn(dir, match) {
   try {
-    const entry = (await fs10.readdir(dir)).find(match);
-    return entry === void 0 ? null : path11.join(dir, entry);
+    const entry = (await fs11.readdir(dir)).find(match);
+    return entry === void 0 ? null : path12.join(dir, entry);
   } catch {
     return null;
   }
 }
 async function workflowScriptOf(sessionDir, runId, knownRuns) {
   if (!knownRuns.has(runId)) return null;
-  const workflows = path11.join(sessionDir, "workflows");
-  const asExecuted = await entryIn(path11.join(workflows, "scripts"), (e) => e.endsWith(`-${runId}.js`));
+  const workflows = path12.join(sessionDir, "workflows");
+  const asExecuted = await entryIn(path12.join(workflows, "scripts"), (e) => e.endsWith(`-${runId}.js`));
   if (asExecuted) {
     try {
-      return { source: "as-executed", path: asExecuted, script: await fs10.readFile(asExecuted, "utf8") };
+      return { source: "as-executed", path: asExecuted, script: await fs11.readFile(asExecuted, "utf8") };
     } catch {
     }
   }
@@ -6310,17 +6465,17 @@ async function teamsOfLiveSessions(projectsRoot, sessions) {
   for (const sessionId of sessions.live) {
     const sessionDir = await sessionProjectDir(projectsRoot, sessionId, sessions.cwds.get(sessionId));
     if (!sessionDir) continue;
-    const dir = path11.join(sessionDir, "subagents");
-    let entries;
+    const dir = path12.join(sessionDir, "subagents");
+    let entries2;
     try {
-      entries = await fs10.readdir(dir);
+      entries2 = await fs11.readdir(dir);
     } catch {
       continue;
     }
-    for (const entry of entries) {
+    for (const entry of entries2) {
       if (!entry.endsWith(".meta.json")) continue;
       const meta = await readJsonSafe(
-        path11.join(dir, entry)
+        path12.join(dir, entry)
       );
       if (meta?.taskKind !== "in_process_teammate") continue;
       if (typeof meta.teamName === "string" && meta.teamName !== "") {
@@ -6333,20 +6488,20 @@ async function teamsOfLiveSessions(projectsRoot, sessions) {
 async function sessionProjectDir(projectsRoot, sessionId, cwd) {
   const isDir = async (dir) => {
     try {
-      return (await fs10.stat(dir)).isDirectory();
+      return (await fs11.stat(dir)).isDirectory();
     } catch {
       return false;
     }
   };
   const isFile = async (file) => {
     try {
-      return (await fs10.stat(file)).isFile();
+      return (await fs11.stat(file)).isFile();
     } catch {
       return false;
     }
   };
   const found = async (slug) => {
-    const dir = path11.join(projectsRoot, slug, sessionId);
+    const dir = path12.join(projectsRoot, slug, sessionId);
     if (await isDir(dir)) return dir;
     return await isFile(`${dir}.jsonl`) ? dir : null;
   };
@@ -6356,7 +6511,7 @@ async function sessionProjectDir(projectsRoot, sessionId, cwd) {
   }
   let slugs;
   try {
-    slugs = await fs10.readdir(projectsRoot);
+    slugs = await fs11.readdir(projectsRoot);
   } catch {
     return null;
   }
@@ -6369,7 +6524,7 @@ async function sessionProjectDir(projectsRoot, sessionId, cwd) {
 async function forkParentOf(transcript) {
   let head;
   try {
-    const fh = await fs10.open(transcript, "r");
+    const fh = await fs11.open(transcript, "r");
     try {
       const buf = Buffer.alloc(65536);
       const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
@@ -6431,18 +6586,18 @@ function toSessionRow(team, driver, facts) {
   };
 }
 async function listLive(teamsRoot2, sessionsRoot, projectsRoot, current) {
-  const walk2 = await walkTeams(teamsRoot2, sessionsRoot, current, projectsRoot);
-  const { sessions, now, leadSessions, adopted } = walk2;
+  const walk3 = await walkTeams(teamsRoot2, sessionsRoot, current, projectsRoot);
+  const { sessions, now, leadSessions, adopted } = walk3;
   const diffstats = /* @__PURE__ */ new Map();
   const diffstatOfCached = async (folder) => {
     if (!diffstats.has(folder)) diffstats.set(folder, await diffstatOf(folder));
     return diffstats.get(folder);
   };
   const rows = [];
-  for (const team of walk2.teams) {
+  for (const team of walk3.teams) {
     if (!team.leadAlive) continue;
     const driver = leadSessions.get(team.name) ?? team.leadSessionId;
-    const folder = team.folder ?? sessions.cwds.get(driver) ?? walk2.needsDiffstat.get(team.name) ?? "";
+    const folder = team.folder ?? sessions.cwds.get(driver) ?? walk3.needsDiffstat.get(team.name) ?? "";
     const seen = adopted.has(driver) ? await seenFrom(team, await sessionProjectDir(projectsRoot, driver, sessions.cwds.get(driver)), now) : team;
     rows.push(
       toSessionRow(seen, driver, {
@@ -6453,8 +6608,8 @@ async function listLive(teamsRoot2, sessionsRoot, projectsRoot, current) {
     );
   }
   const covered = /* @__PURE__ */ new Set([
-    ...walk2.teams.map((t) => t.leadSessionId),
-    ...walk2.teams.flatMap((t) => leadSessions.get(t.name) ?? []),
+    ...walk3.teams.map((t) => t.leadSessionId),
+    ...walk3.teams.flatMap((t) => leadSessions.get(t.name) ?? []),
     ...adopted
   ]);
   for (const sessionId of sessions.live) {
@@ -6486,7 +6641,7 @@ async function listLive(teamsRoot2, sessionsRoot, projectsRoot, current) {
       ...diffstat ? { diffstat } : {}
     });
   }
-  return { rows, walk: walk2 };
+  return { rows, walk: walk3 };
 }
 var TRANSCRIPT_FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
 async function listPast(projectsRoot, sessionsRoot) {
@@ -6494,24 +6649,24 @@ async function listPast(projectsRoot, sessionsRoot) {
   if (folderError !== void 0) throw folderError;
   const entriesOf2 = async (dir) => {
     try {
-      return await fs10.readdir(dir);
+      return await fs11.readdir(dir);
     } catch {
       return [];
     }
   };
   const rows = [];
   for (const slug of await entriesOf2(projectsRoot)) {
-    for (const entry of await entriesOf2(path11.join(projectsRoot, slug))) {
+    for (const entry of await entriesOf2(path12.join(projectsRoot, slug))) {
       const id = TRANSCRIPT_FILE.exec(entry)?.[1];
       if (!id || live.has(id)) continue;
-      const file = path11.join(projectsRoot, slug, entry);
+      const file = path12.join(projectsRoot, slug, entry);
       try {
-        const st = await fs10.stat(file);
+        const st = await fs11.stat(file);
         if (!st.isFile()) continue;
         const meta = await transcriptMeta(file);
         const folder = meta.lastCwd ?? meta.cwd;
         if (meta.entrypoint === "sdk-cli" || !meta.spoke || !folder) continue;
-        const { observedMode, subagents } = await modeOfSession(path11.join(projectsRoot, slug, id));
+        const { observedMode, subagents } = await modeOfSession(path12.join(projectsRoot, slug, id));
         rows.push({
           id,
           harness: "claude",
@@ -6532,9 +6687,9 @@ async function listPast(projectsRoot, sessionsRoot) {
   return rows.sort((a, b) => b.endedAt - a.endedAt);
 }
 async function walkTeams(teamsRoot2, sessionsRoot, current, projectsRoot) {
-  let entries = [];
+  let entries2 = [];
   try {
-    entries = await fs10.readdir(teamsRoot2);
+    entries2 = await fs11.readdir(teamsRoot2);
   } catch {
   }
   const sessions = await readSessions(sessionsRoot);
@@ -6547,17 +6702,17 @@ async function walkTeams(teamsRoot2, sessionsRoot, current, projectsRoot) {
   const leadCwds = /* @__PURE__ */ new Map();
   const leadSessions = /* @__PURE__ */ new Map();
   const needsDiffstat = /* @__PURE__ */ new Map();
-  for (const name of entries) {
-    const teamDir = path11.join(teamsRoot2, name);
+  for (const name of entries2) {
+    const teamDir = path12.join(teamsRoot2, name);
     let configMtimeMs;
     try {
-      const st = await fs10.stat(path11.join(teamDir, "config.json"));
+      const st = await fs11.stat(path12.join(teamDir, "config.json"));
       if (!st.isFile()) continue;
       configMtimeMs = st.mtimeMs;
     } catch {
       continue;
     }
-    const config = await readJsonSafe(path11.join(teamDir, "config.json"));
+    const config = await readJsonSafe(path12.join(teamDir, "config.json"));
     if (!config || typeof config.name !== "string" || !Array.isArray(config.members)) continue;
     const leadSessionId = typeof config.leadSessionId === "string" ? config.leadSessionId : "";
     const leadSession = liveTeams.get(name) ?? leadSessionId;
@@ -6667,19 +6822,19 @@ function adoptByCwd(teams, leadCwds, leadSessions, sessions, now) {
 }
 
 // src/server/harness/claude/files.ts
-import { promises as fs12 } from "node:fs";
-import path14 from "node:path";
+import { promises as fs13 } from "node:fs";
+import path15 from "node:path";
 
 // src/server/watch/tail.ts
-import { promises as fs11 } from "node:fs";
-import path12 from "node:path";
+import { promises as fs12 } from "node:fs";
+import path13 from "node:path";
 function emptyTailState() {
   return { inode: 0, offset: 0, partial: "", birthtimeMs: 0 };
 }
 async function drain(filePath, state) {
   let st;
   try {
-    st = await fs11.stat(filePath);
+    st = await fs12.stat(filePath);
   } catch {
     return { lines: [], state, fromStart: false };
   }
@@ -6693,7 +6848,7 @@ async function drain(filePath, state) {
   if (length <= 0) return { lines: [], state: next, fromStart: false, mtimeMs };
   const buf = Buffer.alloc(length);
   let read2 = 0;
-  const fh = await fs11.open(filePath, "r");
+  const fh = await fs12.open(filePath, "r");
   try {
     while (read2 < length) {
       const r = await fh.read(buf, read2, length - read2, next.offset + read2);
@@ -6743,7 +6898,7 @@ function watchAppendOnly(root, onLines, seed) {
   };
   const watcher = watchRoot(root, (filename) => {
     if (!filename.endsWith(".jsonl")) return;
-    void pump(path12.join(root, filename));
+    void pump(path13.join(root, filename));
   });
   const forget = (file) => {
     const next = (queues.get(file) ?? Promise.resolve()).then(() => {
@@ -6764,18 +6919,18 @@ function watchAppendOnly(root, onLines, seed) {
 }
 
 // src/server/harness/claude/workflow-agents.ts
-import path13 from "node:path";
+import path14 from "node:path";
 var RUN_ID = /^wf_.+$/;
 function workflowAgentClaimOf(file) {
-  const agentId = workflowAgentIdOf(path13.basename(file));
+  const agentId = workflowAgentIdOf(path14.basename(file));
   if (!agentId) return null;
-  const dir = path13.dirname(file);
-  const runId = path13.basename(dir);
+  const dir = path14.dirname(file);
+  const runId = path14.basename(dir);
   if (!RUN_ID.test(runId)) return null;
   const up = (n) => {
     let at = dir;
-    for (let i = 0; i < n; i++) at = path13.dirname(at);
-    return path13.basename(at);
+    for (let i = 0; i < n; i++) at = path14.dirname(at);
+    return path14.basename(at);
   };
   if (up(1) !== "workflows" || up(2) !== "subagents") return null;
   return { runId, sessionId: up(3), agentId };
@@ -6964,7 +7119,7 @@ var INGEST_BATCH_RECORDS = 200;
 var PENDING_RECORDS = 6e3;
 var SUBAGENT_FILE2 = /^agent-a(.+)-[0-9a-f]{16}\.jsonl$/;
 var SUBAGENT_TRANSCRIPT = /^agent-(a(?:.+-)?[0-9a-f]{16})\.jsonl$/;
-var WORKFLOW_SEGMENT = `${path14.sep}workflows${path14.sep}`;
+var WORKFLOW_SEGMENT = `${path15.sep}workflows${path15.sep}`;
 function chainHas(chain, sessionId) {
   if (!chain) return false;
   return typeof chain === "string" ? chain === sessionId : chain.has(sessionId);
@@ -6975,7 +7130,7 @@ function chainKnown(chain) {
 }
 function claimOfTranscript(file, leadSessionId, leadName) {
   if (file.includes(WORKFLOW_SEGMENT)) return null;
-  const base = path14.basename(file);
+  const base = path15.basename(file);
   const known = chainKnown(leadSessionId);
   if (known && base.endsWith(".jsonl") && chainHas(leadSessionId, base.slice(0, -".jsonl".length))) {
     return { agent: leadName, scoped: true };
@@ -6983,38 +7138,38 @@ function claimOfTranscript(file, leadSessionId, leadName) {
   const m = SUBAGENT_FILE2.exec(base);
   if (!m) return null;
   if (!known) return { agent: m[1], scoped: false };
-  if (!chainHas(leadSessionId, path14.basename(path14.dirname(path14.dirname(file))))) return null;
+  if (!chainHas(leadSessionId, path15.basename(path15.dirname(path15.dirname(file))))) return null;
   return { agent: m[1], scoped: true };
 }
 function subagentIdOf(file, leadSessionId) {
   if (file.includes(WORKFLOW_SEGMENT)) return null;
-  const m = SUBAGENT_TRANSCRIPT.exec(path14.basename(file));
+  const m = SUBAGENT_TRANSCRIPT.exec(path15.basename(file));
   if (!m) return null;
-  if (!chainHas(leadSessionId, path14.basename(path14.dirname(path14.dirname(file))))) return null;
+  if (!chainHas(leadSessionId, path15.basename(path15.dirname(path15.dirname(file))))) return null;
   return m[1];
 }
 var RUN_ID2 = /^wf_.+$/;
 function isWorkflowPath(file) {
-  const base = path14.basename(file);
-  const dir = path14.dirname(file);
-  if (base === "journal.jsonl") return path14.basename(path14.dirname(dir)) === "workflows";
-  return base.endsWith(".json") && path14.basename(dir) === "workflows" && RUN_ID2.test(base.slice(0, -".json".length));
+  const base = path15.basename(file);
+  const dir = path15.dirname(file);
+  if (base === "journal.jsonl") return path15.basename(path15.dirname(dir)) === "workflows";
+  return base.endsWith(".json") && path15.basename(dir) === "workflows" && RUN_ID2.test(base.slice(0, -".json".length));
 }
 function workflowClaimOf(file, leadSessionId) {
-  const base = path14.basename(file);
-  const dir = path14.dirname(file);
+  const base = path15.basename(file);
+  const dir = path15.dirname(file);
   const up = (n) => {
     let at = dir;
-    for (let i = 0; i < n; i++) at = path14.dirname(at);
-    return path14.basename(at);
+    for (let i = 0; i < n; i++) at = path15.dirname(at);
+    return path15.basename(at);
   };
   if (base === "journal.jsonl" && up(1) === "workflows" && up(2) === "subagents") {
-    const runId = path14.basename(dir);
+    const runId = path15.basename(dir);
     if (!RUN_ID2.test(runId)) return null;
     const sessionId = up(3);
     return chainHas(leadSessionId, sessionId) ? { kind: "journal", runId, sessionId } : null;
   }
-  if (base.endsWith(".json") && path14.basename(dir) === "workflows" && up(1) !== "subagents") {
+  if (base.endsWith(".json") && path15.basename(dir) === "workflows" && up(1) !== "subagents") {
     const runId = base.slice(0, -".json".length);
     if (!RUN_ID2.test(runId)) return null;
     const sessionId = up(1);
@@ -7035,25 +7190,25 @@ async function walk(root) {
   const stack = [root];
   while (stack.length > 0) {
     const dir = stack.pop();
-    let entries;
+    let entries2;
     try {
-      entries = await fs12.readdir(dir, { withFileTypes: true });
+      entries2 = await fs13.readdir(dir, { withFileTypes: true });
     } catch {
       continue;
     }
-    for (const e of entries) {
-      const full = path14.join(dir, e.name);
+    for (const e of entries2) {
+      const full = path15.join(dir, e.name);
       if (e.isDirectory()) stack.push(full);
       else if (e.isFile()) out.push(full);
     }
   }
   return out.sort(
-    (a, b) => (path14.basename(a) === "config.json" ? 0 : 1) - (path14.basename(b) === "config.json" ? 0 : 1) || a.localeCompare(b)
+    (a, b) => (path15.basename(a) === "config.json" ? 0 : 1) - (path15.basename(b) === "config.json" ? 0 : 1) || a.localeCompare(b)
   );
 }
 var HEAD_BYTES = 64 * 1024;
 async function readHeadLines(file) {
-  const fh = await fs12.open(file, "r");
+  const fh = await fs13.open(file, "r");
   try {
     const buf = Buffer.alloc(HEAD_BYTES);
     const { bytesRead } = await fh.read(buf, 0, HEAD_BYTES, 0);
@@ -7122,7 +7277,7 @@ function startFileIngest(store, config) {
   let closed = false;
   const mark = async (file) => {
     try {
-      marks.set(file, (await fs12.stat(file)).mtimeMs);
+      marks.set(file, (await fs13.stat(file)).mtimeMs);
     } catch {
     }
   };
@@ -7180,7 +7335,7 @@ function startFileIngest(store, config) {
       }
       all = [...best.values()];
     }
-    return { costUsd: totalCost(all), tokens: tokensOf(all), split: splitTok(all) };
+    return { costUsd: totalCost(all), tokens: tokensOf(all), split: splitTok(all), ...isPartialTotal(all) ? { partial: true } : {} };
   };
   const transcriptOfSidecar = (file) => file.replace(/\.meta\.json$/, ".jsonl");
   const disowned = /* @__PURE__ */ new Set();
@@ -7306,24 +7461,24 @@ function startFileIngest(store, config) {
   };
   const readOwnInboxes = async () => {
     if (!teamName) return;
-    const dir = path14.join(config.paths.teams, teamName, "inboxes");
+    const dir = path15.join(config.paths.teams, teamName, "inboxes");
     let names;
     try {
-      names = await fs12.readdir(dir);
+      names = await fs13.readdir(dir);
     } catch {
       return;
     }
     for (const name of names) {
       if (!name.endsWith(".json")) continue;
-      const entries = await readJsonSafe(path14.join(dir, name));
-      if (!Array.isArray(entries)) continue;
+      const entries2 = await readJsonSafe(path15.join(dir, name));
+      if (!Array.isArray(entries2)) continue;
       const to = name.replace(/\.json$/, "");
-      store.append("mail", { source: "inbox", to, entries }, to);
+      store.append("mail", { source: "inbox", to, entries: entries2 }, to);
     }
   };
   const handleTeamsJson = async (file, bootSweep = false) => {
-    const base = path14.basename(file);
-    const dirName = path14.basename(path14.dirname(file));
+    const base = path15.basename(file);
+    const dirName = path15.basename(path15.dirname(file));
     if (base === "config.json") {
       if (config.sessionOnly) return;
       if (teamName && dirName !== teamName) return;
@@ -7363,15 +7518,15 @@ function startFileIngest(store, config) {
       return;
     }
     if (dirName !== "inboxes") return;
-    if (!teamName || path14.basename(path14.dirname(path14.dirname(file))) !== teamName) return;
+    if (!teamName || path15.basename(path15.dirname(path15.dirname(file))) !== teamName) return;
     const to = base.replace(/\.json$/, "");
-    const entries = await readJsonSafe(file);
-    if (!Array.isArray(entries)) return;
-    store.append("mail", { source: "inbox", to, entries }, to);
+    const entries2 = await readJsonSafe(file);
+    if (!Array.isArray(entries2)) return;
+    store.append("mail", { source: "inbox", to, entries: entries2 }, to);
   };
   const isRosterMember = (name) => (lastConfig?.members ?? []).some((m) => m.name === name);
   const adoptLeadSessionOf = (transcriptPath) => {
-    const sessionDir = path14.basename(path14.dirname(path14.dirname(transcriptPath)));
+    const sessionDir = path15.basename(path15.dirname(path15.dirname(transcriptPath)));
     if (sessionDir === "" || chain.has(sessionDir)) return;
     chain.add(sessionDir);
     config.onLeadSession?.(sessionDir);
@@ -7415,7 +7570,7 @@ function startFileIngest(store, config) {
   const taskDir = () => teamName ?? (config.sessionOnly && leadSessionId ? teamNameFromSessionId(leadSessionId) : void 0);
   const handleTaskJson = async (file) => {
     const dir = taskDir();
-    if (dir && path14.basename(path14.dirname(file)) !== dir) return;
+    if (dir && path15.basename(path15.dirname(file)) !== dir) return;
     const task = await readJsonSafe(file);
     if (task && typeof task.id === "string") store.append("task", task, task.owner);
   };
@@ -7423,23 +7578,23 @@ function startFileIngest(store, config) {
     const known = liveTaskIds(store.replay());
     let names;
     try {
-      names = await fs12.readdir(path14.join(paths.tasks, team));
+      names = await fs13.readdir(path15.join(paths.tasks, team));
     } catch {
       return;
     }
-    const onDisk = new Set(names.filter((n) => n.endsWith(".json")).map((n) => path14.basename(n, ".json")));
+    const onDisk = new Set(names.filter((n) => n.endsWith(".json")).map((n) => path15.basename(n, ".json")));
     if (onDisk.size === 0) return;
     for (const id of known) if (!onDisk.has(id)) store.append("task-removed", { id });
   };
   const handleSessionJson = async (file) => {
     const doc = await readJsonSafe(file);
-    const sid = typeof doc?.sessionId === "string" ? doc.sessionId : path14.basename(file, ".json");
+    const sid = typeof doc?.sessionId === "string" ? doc.sessionId : path15.basename(file, ".json");
     if (chain.size > 0 && !chain.has(sid)) return;
-    const ours = chain.has(sid);
+    const ours2 = chain.has(sid);
     const branch = doc?.gitBranch ?? doc?.branch;
     const sessionName = typeof doc?.name === "string" && doc.name ? doc.name : void 0;
-    if (!branch && !(ours && sessionName)) return;
-    store.append("statusline", { branch, sessionName: ours ? sessionName : void 0 }, leadName);
+    if (!branch && !(ours2 && sessionName)) return;
+    store.append("statusline", { branch, sessionName: ours2 ? sessionName : void 0 }, leadName);
   };
   const handleWorkflowFile = async (file) => {
     if (!chainKnown(chain)) {
@@ -7456,7 +7611,7 @@ function startFileIngest(store, config) {
     }
     let text;
     try {
-      text = await fs12.readFile(file, "utf8");
+      text = await fs13.readFile(file, "utf8");
     } catch {
       return;
     }
@@ -7482,7 +7637,7 @@ function startFileIngest(store, config) {
       logError(`ingest ${file}`, err);
     }
     if (deferred.has(file)) return;
-    void fs12.stat(file).then(
+    void fs13.stat(file).then(
       (st) => marks.set(file, st.mtimeMs),
       () => void 0
     );
@@ -7521,14 +7676,14 @@ function startFileIngest(store, config) {
   const growForkChain = async (files) => {
     if (!leadSessionId) return;
     if (!leadProjectDir) {
-      const own2 = files.find((f) => path14.basename(f) === `${leadSessionId}.jsonl`);
-      if (own2) leadProjectDir = path14.dirname(own2);
+      const own2 = files.find((f) => path15.basename(f) === `${leadSessionId}.jsonl`);
+      if (own2) leadProjectDir = path15.dirname(own2);
     }
     if (!leadProjectDir) return;
     for (const file of files) {
-      if (!file.endsWith(".jsonl") || path14.dirname(file) !== leadProjectDir) continue;
-      const stem = path14.basename(file, ".jsonl");
-      if (forkChecked.has(stem) || SUBAGENT_FILE2.test(path14.basename(file))) continue;
+      if (!file.endsWith(".jsonl") || path15.dirname(file) !== leadProjectDir) continue;
+      const stem = path15.basename(file, ".jsonl");
+      if (forkChecked.has(stem) || SUBAGENT_FILE2.test(path15.basename(file))) continue;
       let lines;
       try {
         lines = await readHeadLines(file);
@@ -7573,7 +7728,7 @@ function startFileIngest(store, config) {
         if (closed) return;
         let st;
         try {
-          st = await fs12.stat(file);
+          st = await fs13.stat(file);
         } catch {
           continue;
         }
@@ -7637,7 +7792,7 @@ function startFileIngest(store, config) {
 }
 
 // src/server/harness/claude/ask-context.ts
-import { promises as fs13 } from "node:fs";
+import { promises as fs14 } from "node:fs";
 var TAIL_BYTES = 256 * 1024;
 var ASK_FLUSH_WAIT_MS = 2e3;
 var ASK_FLUSH_POLL_MS = 100;
@@ -7677,7 +7832,7 @@ function contextOf(recs) {
   return void 0;
 }
 async function readTailLines(file, maxBytes = TAIL_BYTES) {
-  const fh = await fs13.open(file, "r");
+  const fh = await fs14.open(file, "r");
   try {
     const { size } = await fh.stat();
     const start = Math.max(0, size - maxBytes);
@@ -7717,6 +7872,7 @@ function agentNameFrom(raw, leadName = "team-lead") {
   return m ? m[1] : id;
 }
 function isForeign(b) {
+  if (typeof b.cursor_version === "string") return true;
   const harness = str5(b.harness);
   return harness !== void 0 && harness !== "claude";
 }
@@ -7804,8 +7960,8 @@ var claudeHooks = {
 };
 
 // src/server/harness/claude/look.ts
-import { promises as fs14 } from "node:fs";
-import path15 from "node:path";
+import { promises as fs15 } from "node:fs";
+import path16 from "node:path";
 
 // src/server/harness/claude/teams.ts
 function teamOfSession(teams, drivers, chain) {
@@ -7824,29 +7980,29 @@ function autoTeam(teams) {
 function createLook(roots, made) {
   let walking = made ? Promise.resolve(made) : void 0;
   let reading;
-  const walk2 = () => walking ??= walkTeams(roots.teams, roots.sessions, "", roots.projects);
+  const walk3 = () => walking ??= walkTeams(roots.teams, roots.sessions, "", roots.projects);
   const sessions = () => walking ? walking.then((w) => w.sessions) : reading ??= readSessions(roots.sessions);
   const dirOf = async (id) => id === "" ? null : sessionProjectDir(roots.projects, id, (await sessions()).cwds.get(id));
-  const targetOf = (team, asked = "", about = asked) => {
+  const targetOf2 = (team, asked = "", about = asked) => {
     const session = team.leadSessionId || asked;
     return { key: team.name, team: team.name, session, about: about || session, members: team.members, known: true };
   };
   return {
     async resolve(key2) {
-      const { teams, drivers } = await walk2();
+      const { teams, drivers } = await walk3();
       const team = teamOfSession(teams, drivers, await forkChainOf(roots.projects, key2));
       if (!team) return { key: key2, session: key2, about: key2, members: 1, known: await dirOf(key2) !== null };
       const driver = drivers.get(team.name) ?? "";
-      return targetOf(team, key2, await dirOf(driver) ? driver : key2);
+      return targetOf2(team, key2, await dirOf(driver) ? driver : key2);
     },
     async resolveTeam(name) {
       let exists = false;
       try {
-        exists = (await fs14.stat(path15.join(roots.teams, name))).isDirectory();
+        exists = (await fs15.stat(path16.join(roots.teams, name))).isDirectory();
       } catch {
       }
       if (!exists) return { missing: `no team ${name}` };
-      const config = await readJsonSafe(path15.join(roots.teams, name, "config.json"));
+      const config = await readJsonSafe(path16.join(roots.teams, name, "config.json"));
       if (!config || typeof config.name !== "string" || !Array.isArray(config.members)) {
         logError(`select ${name}`, new Error("config.json is missing or unreadable"));
         return { missing: `teams/${name}/config.json is missing or unreadable` };
@@ -7855,9 +8011,9 @@ function createLook(roots, made) {
       return { target: { key: name, team: name, session, about: session, members: config.members.length, known: true } };
     },
     async preferred(current) {
-      const { teams } = await walk2();
+      const { teams } = await walk3();
       const team = teams.find((t) => t.name === current && t.members >= 2 && t.live) ?? autoTeam(teams);
-      return team && targetOf(team);
+      return team && targetOf2(team);
     },
     async facts(session, members) {
       if (session === "" && members < 2) return {};
@@ -7876,16 +8032,16 @@ function createLook(roots, made) {
 
 // src/server/harness/claude/mailbox.ts
 var import_proper_lockfile = __toESM(require_proper_lockfile(), 1);
-import { promises as fs15 } from "node:fs";
+import { promises as fs16 } from "node:fs";
 import { randomUUID as randomUUID5 } from "node:crypto";
 import os from "node:os";
-import path16 from "node:path";
-var teamsRoot = path16.join(os.homedir(), ".claude", "teams");
+import path17 from "node:path";
+var teamsRoot = path17.join(os.homedir(), ".claude", "teams");
 function setTeamsRoot(root) {
   teamsRoot = root;
 }
 async function colorOf(teamName, agent) {
-  const config = await readJsonSafe(path16.join(teamsRoot, teamName, "config.json"));
+  const config = await readJsonSafe(path17.join(teamsRoot, teamName, "config.json"));
   return config?.members.find((m) => m.name === agent)?.color;
 }
 var SAFE_NAME = /^[A-Za-z0-9_-]+$/;
@@ -7894,12 +8050,12 @@ async function sendToInbox(teamName, toAgent, body) {
     throw new Error(`refusing to write an inbox for ${JSON.stringify(`${teamName}/${toAgent}`)}`);
   }
   const from = body.from ?? "team-lead";
-  const dir = path16.join(teamsRoot, teamName, "inboxes");
-  const file = path16.join(dir, `${toAgent}.json`);
-  if (!path16.resolve(file).startsWith(path16.resolve(dir) + path16.sep)) {
+  const dir = path17.join(teamsRoot, teamName, "inboxes");
+  const file = path17.join(dir, `${toAgent}.json`);
+  if (!path17.resolve(file).startsWith(path17.resolve(dir) + path17.sep)) {
     throw new Error(`refusing to write ${file} outside ${dir}`);
   }
-  await fs15.mkdir(dir, { recursive: true });
+  await fs16.mkdir(dir, { recursive: true });
   const color = await colorOf(teamName, from);
   const msgId = randomUUID5();
   const release = await import_proper_lockfile.default.lock(file, {
@@ -7939,10 +8095,10 @@ function countRunning(facts) {
 }
 function createClaudeHarness({ home, cwd }) {
   const roots = {
-    teams: path17.join(home, "teams"),
-    sessions: path17.join(home, "sessions"),
-    projects: path17.join(home, "projects"),
-    tasks: path17.join(home, "tasks")
+    teams: path18.join(home, "teams"),
+    sessions: path18.join(home, "sessions"),
+    projects: path18.join(home, "projects"),
+    tasks: path18.join(home, "tasks")
   };
   setTeamsRoot(roots.teams);
   return {
@@ -7995,35 +8151,617 @@ function createClaudeHarness({ home, cwd }) {
   };
 }
 
+// src/server/harness/cursor/index.ts
+import path22 from "node:path";
+
+// src/server/harness/cursor/discovery.ts
+import { readdir, readFile, stat } from "node:fs/promises";
+import path19 from "node:path";
+
+// src/server/harness/cursor/records.ts
+var bagOf3 = (v) => v !== null && typeof v === "object" && !Array.isArray(v) ? v : {};
+var str6 = (v) => typeof v === "string" ? v : void 0;
+function parseCursorLine(raw) {
+  let value;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return void 0;
+  }
+  const b = bagOf3(value);
+  if (b.type === "turn_ended") return { kind: "turn-ended" };
+  if (b.role !== "user" && b.role !== "assistant") return void 0;
+  const content = bagOf3(b.message).content;
+  if (!Array.isArray(content)) return void 0;
+  const blocks = [];
+  for (const raw2 of content) {
+    const c = bagOf3(raw2);
+    if (c.type === "text" && typeof c.text === "string") blocks.push({ type: "text", text: c.text });
+    else if (c.type === "tool_use" && typeof c.name === "string") blocks.push({ type: "tool_use", name: c.name, input: c.input });
+  }
+  return blocks.length > 0 ? { kind: "message", role: b.role, blocks } : void 0;
+}
+var recordId = (session, line, block) => `cursor:${session}:${line}:${block}`;
+function toolNameOf(block) {
+  return block.name === "CallDynamicTool" ? str6(bagOf3(block.input).toolName) ?? block.name : block.name;
+}
+function toolInputOf(block) {
+  return block.name === "CallDynamicTool" ? bagOf3(block.input).arguments : block.input;
+}
+function toolKey(name, input) {
+  const i = bagOf3(input);
+  const main2 = name === "Shell" ? str6(i.command) : name === "Grep" ? str6(i.pattern) : name === "Glob" ? str6(i.glob_pattern) ?? str6(i.pattern) : name === "Task" ? str6(i.description) : str6(i.path) ?? str6(i.file_path) ?? str6(i.target_file);
+  return main2 === void 0 ? name : `${name}\0${main2}`;
+}
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+var STAMP = /<timestamp>[A-Za-z]+, ([A-Z][a-z]{2}) (\d{1,2}), (\d{4}), (\d{1,2}):(\d{2}) (AM|PM) \(UTC(?:([+-])(\d{1,2})(?::(\d{2}))?)?\)<\/timestamp>/;
+function promptTimeOf(text) {
+  const m = STAMP.exec(text);
+  if (!m) return void 0;
+  const month = MONTHS.indexOf(m[1]);
+  if (month < 0) return void 0;
+  let hour = Number(m[4]) % 12;
+  if (m[6] === "PM") hour += 12;
+  const offsetMin = m[7] ? (m[7] === "-" ? -1 : 1) * (Number(m[8]) * 60 + Number(m[9] ?? 0)) : 0;
+  const ms = Date.UTC(Number(m[3]), month, Number(m[2]), hour, Number(m[5])) - offsetMin * 6e4;
+  return new Date(ms).toISOString();
+}
+function promptTextOf(text) {
+  const query = /<user_query>\n?([\s\S]*?)\n?<\/user_query>/.exec(text);
+  return (query ? query[1] : text.replace(/<timestamp>[\s\S]*?<\/timestamp>\n?/, "")).trim();
+}
+function toRecord(session, line, parsed, at) {
+  if (parsed.kind !== "message") return void 0;
+  const uuid = recordId(session, line, 0);
+  if (parsed.role === "user") {
+    const text = parsed.blocks.flatMap((b) => b.type === "text" ? [b.text] : []).join("\n");
+    return { type: "user", uuid, timestamp: promptTimeOf(text) ?? at, message: { role: "user", content: promptTextOf(text) } };
+  }
+  const content = parsed.blocks.map(
+    (b, i) => b.type === "text" ? { type: "text", text: b.text } : { type: "tool_use", id: recordId(session, line, i), name: toolNameOf(b), input: toolInputOf(b) }
+  );
+  return { type: "assistant", uuid, timestamp: at, message: { role: "assistant", content } };
+}
+function titleOf(lines) {
+  for (const l of lines) {
+    if (l.kind !== "message" || l.role !== "user") continue;
+    const text = l.blocks.flatMap((b) => b.type === "text" ? [b.text] : []).join("\n");
+    const title = promptTextOf(text).split("\n")[0].slice(0, 120);
+    if (title) return title;
+  }
+  return void 0;
+}
+function folderOf2(lines) {
+  for (const l of lines) {
+    if (l.kind !== "message") continue;
+    for (const b of l.blocks) {
+      if (b.type !== "tool_use") continue;
+      const i = bagOf3(toolInputOf(b));
+      const p = str6(i.path) ?? str6(i.file_path) ?? str6(i.target_directory);
+      if (p?.startsWith("/")) return /\.[A-Za-z0-9]+$/.test(p) ? p.slice(0, p.lastIndexOf("/")) || "/" : p;
+    }
+  }
+  return void 0;
+}
+function taskCallsOf(session, line, parsed) {
+  if (!parsed || parsed.kind !== "message" || parsed.role !== "assistant") return [];
+  return parsed.blocks.flatMap((b, i) => {
+    if (b.type !== "tool_use" || toolNameOf(b) !== "Task") return [];
+    const input = bagOf3(toolInputOf(b));
+    return [{ id: recordId(session, line, i), description: str6(input.description), subagentType: str6(input.subagent_type) }];
+  });
+}
+
+// src/server/harness/cursor/discovery.ts
+var LIVE_WINDOW_MS = 15 * 6e4;
+async function entries(dir) {
+  try {
+    return await readdir(dir);
+  } catch {
+    return [];
+  }
+}
+async function findSessions(projectsRoot) {
+  const out = [];
+  for (const project2 of await entries(projectsRoot)) {
+    const transcripts = path19.join(projectsRoot, project2, "agent-transcripts");
+    for (const id of await entries(transcripts)) {
+      const dir = path19.join(transcripts, id);
+      const file = path19.join(dir, `${id}.jsonl`);
+      let mtimeMs;
+      try {
+        mtimeMs = (await stat(file)).mtimeMs;
+      } catch {
+        continue;
+      }
+      const subagents = (await entries(path19.join(dir, "subagents"))).filter((f) => f.endsWith(".jsonl")).map((f) => f.slice(0, -".jsonl".length));
+      out.push({ id, file, dir, mtimeMs, subagents });
+    }
+  }
+  return out;
+}
+async function walk2(projectsRoot, now) {
+  return { sessions: await findSessions(projectsRoot), now };
+}
+function isLive(s, journal, now) {
+  const j = journal.get(s.id);
+  if (j?.ended !== void 0) return false;
+  return now - Math.max(s.mtimeMs, j?.lastSeen ?? 0) < LIVE_WINDOW_MS;
+}
+async function linesOf2(file) {
+  let text;
+  try {
+    text = await readFile(file, "utf8");
+  } catch {
+    return [];
+  }
+  return text.split("\n").flatMap((raw) => {
+    const parsed = raw ? parseCursorLine(raw) : void 0;
+    return parsed ? [parsed] : [];
+  });
+}
+async function describe2(s, journal) {
+  const lines = await linesOf2(s.file);
+  const last = lines.at(-1);
+  return {
+    title: titleOf(lines) ?? `session-${s.id.slice(0, 8)}`,
+    folder: journal.get(s.id)?.folder ?? folderOf2(lines) ?? "",
+    busy: last !== void 0 && last.kind !== "turn-ended"
+  };
+}
+function resumeCommand(folder, id) {
+  return folder ? `cd '${folder.replaceAll("'", `'\\''`)}' && cursor-agent --resume ${id}` : `cursor-agent --resume ${id}`;
+}
+var modeOf2 = (s) => s.subagents.length > 0 ? "subagents" : "solo";
+async function rowOf(s, journal, current) {
+  const { title, folder, busy } = await describe2(s, journal);
+  const key2 = sessionKey("cursor", s.id);
+  return {
+    id: key2,
+    harness: "cursor",
+    title,
+    members: 1,
+    folder,
+    busy,
+    current: key2 === current,
+    observedMode: modeOf2(s),
+    ...s.subagents.length > 0 ? { subagents: s.subagents.length } : {}
+  };
+}
+async function pastOf(s, journal) {
+  const { title, folder } = await describe2(s, journal);
+  return {
+    id: sessionKey("cursor", s.id),
+    harness: "cursor",
+    title,
+    folder,
+    resumeFrom: folder,
+    observedMode: modeOf2(s),
+    ...s.subagents.length > 0 ? { subagents: s.subagents.length } : {},
+    endedAt: Math.max(s.mtimeMs, journal.get(s.id)?.ended ?? 0)
+  };
+}
+var targetOf = (key2, known) => ({ key: key2, session: key2, about: key2, members: 1, known });
+function createCursorLook(projectsRoot, journal, now, read2) {
+  let pending = read2 ? Promise.resolve(read2) : void 0;
+  const sessions = () => pending ??= walk2(projectsRoot, now());
+  const find = async (key2) => {
+    const { harness, id } = parseSessionKey(key2);
+    return harness === "cursor" ? (await sessions()).sessions.find((s) => s.id === id) : void 0;
+  };
+  return {
+    resolve: async (key2) => targetOf(key2, await find(key2) !== void 0),
+    resolveTeam: async (name) => ({ missing: `Cursor has no teams (asked for ${name})` }),
+    async preferred(current) {
+      const { sessions: all, now: at } = await sessions();
+      const live = all.filter((s) => isLive(s, journal, at));
+      const shown = live.find((s) => sessionKey("cursor", s.id) === current);
+      const pick = shown ?? live.sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
+      return pick ? targetOf(sessionKey("cursor", pick.id), true) : void 0;
+    },
+    async facts(session) {
+      const s = await find(session);
+      if (!s) return {};
+      return { sessionName: (await describe2(s, journal)).title, observedMode: modeOf2(s) };
+    }
+  };
+}
+
+// src/server/harness/cursor/feed.ts
+import { readdir as readdir2, readFile as readFile2, stat as stat2 } from "node:fs/promises";
+import path20 from "node:path";
+var LEAD = "team-lead";
+var fresh = () => ({ lines: 0, open: [], results: 0, waiting: [], usage: 0, ended: false, finished: [] });
+var iso = (ms) => new Date(ms).toISOString();
+var turnCap = (j) => j?.ended ?? j?.turnEnded ?? Infinity;
+async function subagentIds(dir) {
+  const folder = path20.join(dir, "subagents");
+  let names;
+  try {
+    names = (await readdir2(folder)).filter((f) => f.endsWith(".jsonl"));
+  } catch {
+    return [];
+  }
+  const born = await Promise.all(names.map(async (f) => ({ f, t: (await stat2(path20.join(folder, f))).birthtimeMs })));
+  return born.sort((a, b) => a.t - b.t).map(({ f }) => f.slice(0, -".jsonl".length));
+}
+async function newLines(file, from) {
+  let text;
+  try {
+    text = await readFile2(file, "utf8");
+  } catch {
+    return [];
+  }
+  const whole = text.slice(0, text.lastIndexOf("\n") + 1);
+  return whole.split("\n").slice(0, -1).map((raw, i) => ({ n: i + 1, raw })).slice(from);
+}
+async function readStream(file, id, state, journal, now, opts = {}) {
+  const { tasks } = opts;
+  const out = [];
+  const made = /* @__PURE__ */ new Map();
+  const lineAt = Math.min(now, opts.cap ?? Infinity, turnCap(journal.get(id)));
+  for (const { n, raw } of await newLines(file, state.lines)) {
+    state.lines = n;
+    const parsed = parseCursorLine(raw);
+    if (!parsed) continue;
+    if (parsed.kind === "turn-ended") {
+      state.ended = true;
+      continue;
+    }
+    state.ended = false;
+    if (tasks) tasks.push(...taskCallsOf(id, n, parsed));
+    const stamp = state.stamped ? lineAt : Math.min(lineAt, opts.earliest ?? Infinity);
+    const rec = toRecord(id, n, parsed, iso(stamp));
+    if (!rec) continue;
+    state.stamped = true;
+    const model = journal.get(id)?.model;
+    if (rec.type === "assistant" && model) rec.message = { ...rec.message, model };
+    out.push(rec);
+    for (const b of rec.message?.content ?? []) {
+      if (b.type !== "tool_use" || !b.id || !b.name) continue;
+      state.open.push({ id: b.id, key: toolKey(b.name, b.input), name: b.name, at: stamp });
+      made.set(b.id, rec);
+    }
+  }
+  const j = journal.get(id);
+  if (j) {
+    state.waiting.push(...j.results.slice(state.results));
+    state.results = j.results.length;
+    const still = [];
+    for (const result of state.waiting) {
+      const owed = state.finished.indexOf(result.key);
+      if (owed >= 0) {
+        state.finished.splice(owed, 1);
+        continue;
+      }
+      const i = state.open.findIndex((c) => c.key === result.key);
+      const at2 = i >= 0 ? i : result.key === result.name ? state.open.findIndex((c) => c.name === result.name) : -1;
+      if (at2 < 0) {
+        still.push(result);
+        continue;
+      }
+      const [call] = state.open.splice(at2, 1);
+      const rec = made.get(call.id);
+      if (rec && call.at !== void 0 && call.at > result.at) {
+        rec.timestamp = iso(result.at);
+        for (const c of state.open) if (made.get(c.id) === rec) c.at = result.at;
+        call.at = result.at;
+      }
+      const returned = Math.max(result.at, call.at ?? -Infinity);
+      (state.returned ??= {})[call.id] = returned;
+      out.push({
+        type: "user",
+        uuid: `cursor:${id}:result:${call.id}`,
+        timestamp: iso(returned),
+        message: { role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: result.output ?? result.error ?? "", is_error: result.error !== void 0 }] }
+      });
+    }
+    state.waiting = j.ended !== void 0 ? [] : still;
+    for (const turn of j.usage.slice(state.usage)) {
+      const uuid = `cursor:${id}:usage:${state.usage}`;
+      state.usage += 1;
+      out.push({
+        type: "assistant",
+        uuid,
+        timestamp: iso(turn.at),
+        message: {
+          // Never blank: a blank model falls back to a Claude price in the catalog.
+          id: uuid,
+          role: "assistant",
+          model: j.model ?? "cursor-unknown",
+          content: [],
+          usage: { input_tokens: turn.input, output_tokens: turn.output, cache_read_input_tokens: turn.cacheRead, cache_creation_input_tokens: turn.cacheWrite }
+        }
+      });
+    }
+  }
+  return out;
+}
+function openCursorFeed(opts) {
+  const { projectsRoot, journal, target, sink } = opts;
+  const now = opts.now ?? Date.now;
+  const id = target ? parseSessionKey(target.session).id : void 0;
+  const marker = opts.marker ? structuredClone(opts.marker) : { main: fresh(), subagents: {}, order: [], tasks: [], folds: {} };
+  const { tasks, folds } = marker;
+  let session;
+  let closed = false;
+  let chain = Promise.resolve();
+  const readOnce = async () => {
+    if (closed || !id) return;
+    session ??= (await findSessions(projectsRoot)).find((s) => s.id === id);
+    if (!session || closed) return;
+    const at = now();
+    const fromStart = marker.main.lines === 0;
+    const own = await readStream(session.file, id, marker.main, journal, at, { tasks });
+    const leadCap = turnCap(journal.get(id));
+    const subs = [];
+    for (const sub of await subagentIds(session.dir)) {
+      if (!marker.order.includes(sub)) marker.order.push(sub);
+      const state = marker.subagents[sub] ??= fresh();
+      const call = tasks[marker.order.indexOf(sub)];
+      const cap3 = Math.min(leadCap, (call && marker.main.returned?.[call.id]) ?? Infinity);
+      const j = journal.get(sub);
+      const recs = await readStream(path20.join(session.dir, "subagents", `${sub}.jsonl`), sub, state, journal, at, {
+        cap: cap3,
+        earliest: j?.started ?? j?.firstSeen
+      });
+      subs.push({ sub, recs });
+    }
+    if (closed) return;
+    for (const { sub } of subs) {
+      const call = tasks[marker.order.indexOf(sub)];
+      const open = call ? marker.main.open.findIndex((c) => c.id === call.id) : -1;
+      if (!marker.subagents[sub].ended || open < 0) continue;
+      const [closedCall] = marker.main.open.splice(open, 1);
+      marker.main.finished.push(closedCall.key);
+      const returned = Math.max(Math.min(at, leadCap), closedCall.at ?? -Infinity);
+      (marker.main.returned ??= {})[call.id] = returned;
+      own.push({
+        type: "user",
+        uuid: `cursor:${id}:result:${call.id}`,
+        timestamp: iso(returned),
+        message: { role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: "finished" }] }
+      });
+    }
+    if (own.length > 0) {
+      const payload = { agent: LEAD, records: own, ...fromStart ? { fromStart: true } : {} };
+      sink.append("transcript", payload, LEAD);
+    }
+    const ended = journal.get(id)?.ended;
+    if (ended !== void 0 && marker.idled !== ended) {
+      marker.idled = ended;
+      const stop = { event: "Stop", agent: LEAD };
+      sink.append("hook", stop, LEAD);
+    }
+    for (const { sub, recs } of subs) {
+      const call = tasks[marker.order.indexOf(sub)];
+      if (!call || recs.length === 0 && folds[sub]) continue;
+      const fold = folds[sub] ??= emptySubagentFold();
+      foldSubagentRecords(fold, recs);
+      const payload = {
+        toolUseId: call.id,
+        agentId: sub,
+        meta: { agentType: call.subagentType, description: call.description, model: journal.get(sub)?.model },
+        digest: digestOf(fold)
+      };
+      sink.append("subagent", payload);
+    }
+  };
+  const read2 = () => chain = chain.then(readOnce, readOnce);
+  const timer = setInterval(() => void read2(), opts.pollMs ?? 1e3);
+  timer.unref();
+  return {
+    load: read2,
+    activity: () => read2(),
+    close() {
+      closed = true;
+      clearInterval(timer);
+      return structuredClone(marker);
+    }
+  };
+}
+
+// src/server/harness/cursor/hooks.ts
+var MIN_CURSOR_VERSION = "2026.09.10";
+var bagOf4 = (v) => v !== null && typeof v === "object" && !Array.isArray(v) ? v : {};
+var str7 = (v) => typeof v === "string" && v !== "" ? v : void 0;
+var KINDS2 = {
+  beforeSubmitPrompt: "prompt",
+  sessionEnd: "session-end",
+  postToolUse: "tool-done",
+  postToolUseFailure: "tool-done"
+};
+var NAMES = {
+  sessionStart: "SessionStart",
+  sessionEnd: "SessionEnd",
+  beforeSubmitPrompt: "UserPromptSubmit",
+  preToolUse: "PreToolUse",
+  postToolUse: "PostToolUse",
+  postToolUseFailure: "PostToolUseFailure",
+  stop: "Stop"
+};
+function isOlderCursor(version) {
+  const m = /^(\d{4})\.(\d{2})\.(\d{2})/.exec(version);
+  if (!m) return false;
+  return `${m[1]}.${m[2]}.${m[3]}` < MIN_CURSOR_VERSION;
+}
+function createCursorHooks(journal, opts = {}) {
+  const now = opts.now ?? Date.now;
+  const warn = opts.warn ?? ((m) => console.warn(`warning: ${m}`));
+  const warned = /* @__PURE__ */ new Set();
+  return {
+    translate(route, payload, leadName) {
+      const b = bagOf4(payload);
+      const version = str7(b.cursor_version);
+      if (route !== "hook" || !version) return void 0;
+      const harness = str7(b.harness);
+      if (harness !== void 0 && harness !== "cursor") return void 0;
+      const id = str7(b.conversation_id) ?? str7(b.session_id);
+      if (!id) return void 0;
+      if (isOlderCursor(version) && !warned.has(version)) {
+        warned.add(version);
+        warn(`Cursor CLI ${version} is older than ${MIN_CURSOR_VERSION}, the oldest tested; its sessions may read wrong`);
+      }
+      journal.record(b, now());
+      const parent = journal.parentOf(id);
+      const name = str7(b.hook_event_name) ?? "";
+      const after = name === "afterAgentResponse" && journal.get(id)?.turnEnded !== void 0;
+      return {
+        route: "hook",
+        kind: KINDS2[name] ?? "other",
+        name: after ? "Stop" : NAMES[name] ?? name,
+        agent: parent ? id : leadName,
+        scoped: parent !== void 0,
+        session: sessionKey("cursor", parent ?? id),
+        tool: str7(b.tool_name),
+        input: b.tool_input,
+        text: str7(b.prompt),
+        transcript: str7(b.transcript_path)
+      };
+    },
+    answer: () => ({})
+  };
+}
+
+// src/server/harness/cursor/journal.ts
+import path21 from "node:path";
+var str8 = (v) => typeof v === "string" && v !== "" ? v : void 0;
+var num3 = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
+function createJournal() {
+  const sessions = /* @__PURE__ */ new Map();
+  const parents = /* @__PURE__ */ new Map();
+  const usageByGeneration = /* @__PURE__ */ new Map();
+  return {
+    record(b, now) {
+      const id = str8(b.conversation_id) ?? str8(b.session_id);
+      if (!id) return;
+      const transcript = str8(b.transcript_path);
+      if (transcript && path21.basename(path21.dirname(transcript)) === "subagents") {
+        parents.set(id, path21.basename(path21.dirname(path21.dirname(transcript))));
+      }
+      let j = sessions.get(id);
+      if (!j) {
+        j = { id, firstSeen: now, lastSeen: now, results: [], usage: [] };
+        sessions.set(id, j);
+      }
+      j.lastSeen = now;
+      j.model = str8(b.model) ?? j.model;
+      const roots = Array.isArray(b.workspace_roots) ? b.workspace_roots : [];
+      j.folder = str8(roots[0]) ?? str8(b.cwd) ?? j.folder;
+      const event = str8(b.hook_event_name);
+      if (event === "stop") j.turnEnded = now;
+      else if (event === "beforeSubmitPrompt" || event === "preToolUse" || event === "postToolUse" || event === "postToolUseFailure") {
+        j.turnEnded = void 0;
+        j.ended = void 0;
+      }
+      if (event === "sessionStart") {
+        j.turnEnded = void 0;
+        j.started = now;
+        j.ended = void 0;
+      } else if (event === "sessionEnd") {
+        j.ended = now;
+      } else if (event === "postToolUse" || event === "postToolUseFailure") {
+        const name = str8(b.tool_name) ?? "tool";
+        const result = { key: toolKey(name, b.tool_input), name, at: now };
+        if (event === "postToolUse") result.output = typeof b.tool_output === "string" ? b.tool_output : JSON.stringify(b.tool_output ?? "");
+        else result.error = str8(b.error_message) ?? "failed";
+        const duration = num3(b.duration);
+        if (duration !== void 0) result.durationMs = duration;
+        j.results.push(result);
+      } else if (event === "stop" || event === "afterAgentResponse") {
+        const input = num3(b.input_tokens);
+        const output = num3(b.output_tokens);
+        if (input === void 0 && output === void 0) return;
+        const turn = {
+          input: input ?? 0,
+          output: output ?? 0,
+          cacheRead: num3(b.cache_read_tokens) ?? 0,
+          cacheWrite: num3(b.cache_write_tokens) ?? 0,
+          at: now
+        };
+        const generation = str8(b.generation_id);
+        const previous = generation ? usageByGeneration.get(generation) : void 0;
+        if (previous) Object.assign(previous, turn);
+        else {
+          j.usage.push(turn);
+          if (generation) usageByGeneration.set(generation, turn);
+        }
+      }
+    },
+    get: (id) => sessions.get(id),
+    parentOf: (id) => parents.get(id),
+    ids: () => [...sessions.keys()]
+  };
+}
+
+// src/server/harness/cursor/index.ts
+var CURSOR_INFO = { id: "cursor", label: "cursor", capabilities: CURSOR_CAPABILITIES };
+function createCursorHarness({ home, now = Date.now, pollMs }) {
+  const projectsRoot = path22.join(home, "projects");
+  const journal = createJournal();
+  const look = () => createCursorLook(projectsRoot, journal, now);
+  const liveNow = async () => {
+    const read2 = await walk2(projectsRoot, now());
+    return { read: read2, live: read2.sessions.filter((s) => isLive(s, journal, read2.now)) };
+  };
+  return {
+    info: CURSOR_INFO,
+    hooks: createCursorHooks(journal, { now }),
+    look,
+    async listLive(current) {
+      const { read: read2, live } = await liveNow();
+      const rows = await Promise.all(live.map((s) => rowOf(s, journal, current)));
+      return { rows, running: live.length, look: createCursorLook(projectsRoot, journal, now, read2) };
+    },
+    async running(except) {
+      const { live } = await liveNow();
+      const id = except !== void 0 && parseSessionKey(except).harness === "cursor" ? parseSessionKey(except).id : void 0;
+      return live.filter((s) => s.id !== id).length;
+    },
+    async listPast() {
+      const read2 = await walk2(projectsRoot, now());
+      const ended = read2.sessions.filter((s) => !isLive(s, journal, read2.now));
+      return (await Promise.all(ended.map((s) => pastOf(s, journal)))).sort((a, b) => b.endedAt - a.endedAt);
+    },
+    async initial({ team, session }) {
+      if (team) return void 0;
+      if (session) return parseSessionKey(session).harness === "cursor" ? look().resolve(session) : void 0;
+      return look().preferred("");
+    },
+    open: (target, sink, { marker } = {}) => openCursorFeed({ projectsRoot, journal, target, sink, marker, pollMs, now }),
+    resume: (row) => resumeCommand(row.resumeFrom, parseSessionKey(row.id).id)
+  };
+}
+
 // src/server/repos.ts
-import { promises as fs16 } from "node:fs";
-import path18 from "node:path";
+import { promises as fs17 } from "node:fs";
+import path23 from "node:path";
 var BRANCH_TTL_MS = 5e3;
 var MISS_TTL_MS = 3e4;
-var read = (file) => fs16.readFile(file, "utf8").catch(() => void 0);
+var read = (file) => fs17.readFile(file, "utf8").catch(() => void 0);
 async function locate(folder) {
-  const start = path18.resolve(folder);
-  if (!(await fs16.stat(start).catch(() => void 0))?.isDirectory()) return void 0;
+  const start = path23.resolve(folder);
+  if (!(await fs17.stat(start).catch(() => void 0))?.isDirectory()) return void 0;
   let dir = start;
   for (; ; ) {
-    const dotGit = path18.join(dir, ".git");
-    const stat = await fs16.stat(dotGit).catch(() => void 0);
-    if (stat?.isDirectory()) return { root: dir, gitDir: dotGit, commonDir: dotGit, worktree: false };
-    if (stat?.isFile()) {
+    const dotGit = path23.join(dir, ".git");
+    const stat3 = await fs17.stat(dotGit).catch(() => void 0);
+    if (stat3?.isDirectory()) return { root: dir, gitDir: dotGit, commonDir: dotGit, worktree: false };
+    if (stat3?.isFile()) {
       const pointer = /^gitdir:\s*(.+)$/m.exec(await read(dotGit) ?? "");
       if (pointer) {
-        const gitDir = path18.resolve(dir, pointer[1].trim());
-        const common = (await read(path18.join(gitDir, "commondir")))?.trim();
-        return common ? { root: dir, gitDir, commonDir: path18.resolve(gitDir, common), worktree: true } : { root: dir, gitDir, commonDir: gitDir, worktree: false };
+        const gitDir = path23.resolve(dir, pointer[1].trim());
+        const common = (await read(path23.join(gitDir, "commondir")))?.trim();
+        return common ? { root: dir, gitDir, commonDir: path23.resolve(gitDir, common), worktree: true } : { root: dir, gitDir, commonDir: gitDir, worktree: false };
       }
     }
-    const parent = path18.dirname(dir);
+    const parent = path23.dirname(dir);
     if (parent === dir) return void 0;
     dir = parent;
   }
 }
 async function branchOf2(gitDir) {
-  const head = (await read(path18.join(gitDir, "HEAD")))?.trim();
+  const head = (await read(path23.join(gitDir, "HEAD")))?.trim();
   const ref = head && /^ref:\s*refs\/heads\/(.+)$/.exec(head);
   return ref ? ref[1] : void 0;
 }
@@ -8054,9 +8792,9 @@ function nameOfRemote(url) {
 async function lookup(folder) {
   const found = await locate(folder);
   if (!found) return void 0;
-  const key2 = await fs16.realpath(found.commonDir).catch(() => found.commonDir);
-  const remote = remoteUrl(await read(path18.join(found.commonDir, "config")) ?? "");
-  const folderName = path18.basename(found.commonDir) === ".git" ? path18.basename(path18.dirname(found.commonDir)) : path18.basename(found.commonDir).replace(/\.git$/, "");
+  const key2 = await fs17.realpath(found.commonDir).catch(() => found.commonDir);
+  const remote = remoteUrl(await read(path23.join(found.commonDir, "config")) ?? "");
+  const folderName = path23.basename(found.commonDir) === ".git" ? path23.basename(path23.dirname(found.commonDir)) : path23.basename(found.commonDir).replace(/\.git$/, "");
   const branch = await branchOf2(found.gitDir);
   const repo = {
     key: key2,
@@ -8074,7 +8812,7 @@ function createRepos(options = {}) {
   const lookups = /* @__PURE__ */ new Map();
   const kicked = /* @__PURE__ */ new Set();
   const listeners = /* @__PURE__ */ new Set();
-  const fresh = (entry) => now() - entry.at <= (entry.repo ? BRANCH_TTL_MS : MISS_TTL_MS);
+  const fresh2 = (entry) => now() - entry.at <= (entry.repo ? BRANCH_TTL_MS : MISS_TTL_MS);
   const resolve = async (folder) => {
     const held = cache.get(folder);
     if (held?.repo && held.gitDir) {
@@ -8090,7 +8828,7 @@ function createRepos(options = {}) {
   };
   const of = (folder) => {
     const held = cache.get(folder);
-    if (held && fresh(held)) return Promise.resolve(held.repo);
+    if (held && fresh2(held)) return Promise.resolve(held.repo);
     const running = lookups.get(folder);
     if (running) return running;
     const next = resolve(folder).finally(() => lookups.delete(folder));
@@ -8101,7 +8839,7 @@ function createRepos(options = {}) {
     of,
     peek(folder) {
       const held = cache.get(folder);
-      if (!held || !fresh(held)) {
+      if (!held || !fresh2(held)) {
         if (!kicked.has(folder)) {
           kicked.add(folder);
           const before = held?.repo;
@@ -8220,18 +8958,28 @@ var SECONDARY_IDLE_MS = 3e4;
 var IDLE_EXIT_TICKS = 10;
 function parseArgs(argv) {
   let command = "run";
+  let harness = "claude";
   let port = DEFAULT_PORT;
   let readOnly = false;
   let confirm = false;
-  let claudeHome = process.env.CLAUDE_CONFIG_DIR || path19.join(os2.homedir(), ".claude");
+  let claudeHome = process.env.CLAUDE_CONFIG_DIR || path24.join(os2.homedir(), ".claude");
+  let cursorHome = path24.join(os2.homedir(), ".cursor");
   let team;
   let session;
   let cwd = process.cwd();
   let json2 = false;
   let since;
+  let invalid;
+  const harnessOf = (value) => {
+    if (value === "claude" || value === "cursor") return value;
+    invalid = `unknown --harness ${JSON.stringify(value ?? "")}: use claude or cursor`;
+    return harness;
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === "setup" || arg === "uninstall" || arg === "measure") command = arg;
+    if (arg === "setup" || arg === "uninstall" || arg === "measure" || arg === "console") command = arg;
+    else if (arg === "--harness") harness = harnessOf(argv[++i]);
+    else if (arg.startsWith("--harness=")) harness = harnessOf(arg.slice("--harness=".length));
     else if (arg === "--read-only") readOnly = true;
     else if (arg === "--yes") confirm = true;
     else if (arg === "--cwd") cwd = argv[++i];
@@ -8240,6 +8988,8 @@ function parseArgs(argv) {
     else if (arg.startsWith("--port=")) port = Number(arg.slice("--port=".length));
     else if (arg === "--claude-home") claudeHome = argv[++i];
     else if (arg.startsWith("--claude-home=")) claudeHome = arg.slice("--claude-home=".length);
+    else if (arg === "--cursor-home") cursorHome = argv[++i];
+    else if (arg.startsWith("--cursor-home=")) cursorHome = arg.slice("--cursor-home=".length);
     else if (arg === "--team") team = argv[++i];
     else if (arg.startsWith("--team=")) team = arg.slice("--team=".length);
     else if (arg === "--session") session = argv[++i];
@@ -8251,17 +9001,20 @@ function parseArgs(argv) {
   }
   return {
     command,
+    harness,
     port,
     readOnly,
     confirm,
     claudeHome,
-    settingsPath: path19.join(claudeHome, "settings.json"),
-    dbPath: path19.join(claudeHome, "team8-ai", "events.db"),
+    cursorHome,
+    settingsPath: path24.join(claudeHome, "settings.json"),
+    dbPath: path24.join(claudeHome, "team8-ai", "events.db"),
     team,
     session,
     cwd,
     json: json2,
-    since
+    since,
+    ...invalid ? { invalid } : {}
   };
 }
 function fencedSink(live, generation, current) {
@@ -8295,8 +9048,22 @@ function modesOnFrame(state, runs, rows, session, team, facts) {
     ...rows ? { sessions: rows.map((r) => r === row ? { ...r, observedMode, plannedMode } : r) } : {}
   };
 }
+function harnessesFor(cli, exists) {
+  const found = [];
+  const claudeHere = exists(path24.join(cli.claudeHome, "projects")) || exists(path24.join(cli.claudeHome, "settings.json"));
+  if (claudeHere) found.push(createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd }));
+  if (exists(cli.cursorHome)) found.push(createCursorHarness({ home: cli.cursorHome }));
+  return found.length > 0 ? found : [createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd })];
+}
+function consoleStartArgs(cli, server) {
+  return [server, "--port", String(cli.port), "--claude-home", cli.claudeHome, "--cursor-home", cli.cursorHome];
+}
 async function main(argv, extra = []) {
   const cli = parseArgs(argv);
+  if (cli.invalid) {
+    console.error(cli.invalid);
+    return 1;
+  }
   if (cli.command === "measure") {
     if (!cli.session) {
       console.error("usage: measure <session-id> [--since <ISO time>] [--json]");
@@ -8304,9 +9071,44 @@ async function main(argv, extra = []) {
     }
     return runMeasure({ claudeHome: cli.claudeHome, sessionId: cli.session, json: cli.json, since: cli.since }, (text) => console.log(text));
   }
+  if ((cli.command === "setup" || cli.command === "uninstall") && cli.harness === "cursor") {
+    console.log(
+      await runCursorSetup({
+        hooksPath: path24.join(cli.cursorHome, "hooks.json"),
+        port: cli.port,
+        confirm: cli.confirm,
+        uninstall: cli.command === "uninstall",
+        restartScript: RESTART_SCRIPT,
+        hasCli: () => new Promise((resolve) => execFile6("cursor-agent", ["--version"], (err) => resolve(!err)))
+      })
+    );
+    return 0;
+  }
+  if (cli.command === "console") {
+    const server2 = path24.join(PLUGIN_DIR, "dist", "server", "index.js");
+    const logPath = path24.join(cli.claudeHome, "team8-ai.log");
+    return runConsole({
+      port: cli.port,
+      logPath,
+      isUp: async () => {
+        try {
+          const res = await fetch(`http://127.0.0.1:${cli.port}/health`, { signal: AbortSignal.timeout(1e3) });
+          return res.ok && (await res.json()).ok === true;
+        } catch {
+          return false;
+        }
+      },
+      start: () => {
+        mkdirSync2(path24.dirname(logPath), { recursive: true });
+        const out = openSync(logPath, "a");
+        spawn(process.execPath, consoleStartArgs(cli, server2), { detached: true, stdio: ["ignore", out, out] }).unref();
+      },
+      open: (url) => spawn(process.platform === "darwin" ? "open" : "xdg-open", [url], { detached: true, stdio: "ignore" }).unref()
+    });
+  }
   if (cli.command === "setup" || cli.command === "uninstall") {
-    const guard2 = checkClaudeVersion(await readClaudeVersion());
-    if (!guard2.ok) console.warn(`warning: ${guard2.message}`);
+    const guard = checkClaudeVersion(await readClaudeVersion());
+    if (!guard.ok) console.warn(`warning: ${guard.message}`);
     console.log(
       await runSetup({
         settingsPath: cli.settingsPath,
@@ -8319,8 +9121,11 @@ async function main(argv, extra = []) {
   }
   process.on("unhandledRejection", (err) => logError("unhandled rejection", err));
   process.on("uncaughtException", (err) => logError("uncaught exception", err));
-  const guard = checkClaudeVersion(await readClaudeVersion());
-  console.log(guard.ok ? guard.message : `warning: ${guard.message}`);
+  const installed = harnessesFor(cli, existsSync2);
+  if (installed.some((h) => h.info.id === "claude")) {
+    const guard = checkClaudeVersion(await readClaudeVersion());
+    console.log(guard.ok ? guard.message : `warning: ${guard.message}`);
+  }
   const server = createBootingServer();
   let port;
   try {
@@ -8329,9 +9134,9 @@ async function main(argv, extra = []) {
     logError(`port ${cli.port} unavailable, exiting`, err);
     process.exit(1);
   }
-  const claude = createClaudeHarness({ home: cli.claudeHome, cwd: cli.cwd });
+  const fallback = installed.find((h) => h.info.id === "claude") ?? installed[0];
   const repos = createRepos();
-  const registry = createRegistry([claude, ...extra], repos);
+  const registry = createRegistry([...installed, ...extra], repos);
   const booted = await registry.initial({ team: cli.team, session: cli.session });
   let leadSessionId = booted?.session || void 0;
   const store = openStore(cli.dbPath, booted?.team ?? "");
@@ -8408,7 +9213,7 @@ async function main(argv, extra = []) {
   const markers = /* @__PURE__ */ new Map();
   const openTarget = (gen, target) => (
     // With nothing to show yet, what forms next is a Claude Code team.
-    (registry.find(target?.session ?? "") ?? claude).open(target, fencedSink(live, gen, () => generation), {
+    (registry.find(target?.session ?? "") ?? fallback).open(target, fencedSink(live, gen, () => generation), {
       marker: target && markers.get(target.key),
       onTarget: ({ team, session }) => {
         if (gen !== generation) return;
@@ -8606,7 +9411,7 @@ async function main(argv, extra = []) {
       hub.publish();
     }
   };
-  const targetOf = async (looks) => {
+  const targetOf2 = async (looks) => {
     if (watching.kind === "team") return void 0;
     if (watching.kind === "auto") return registry.preferred(looks, currentTeam);
     return looks.get(parseSessionKey(watching.id).harness)?.resolve(watching.id);
@@ -8730,7 +9535,7 @@ async function main(argv, extra = []) {
       hub.publish();
     }
     const asked = watching;
-    const target = await targetOf(looks);
+    const target = await targetOf2(looks);
     if (!target || shows(target)) return;
     const found = await factsOf(target.session, target.members, looks.get(parseSessionKey(target.session).harness)) ?? {};
     if (switching || gen !== generation || watching !== asked || shows(target)) return;
@@ -8755,7 +9560,7 @@ async function main(argv, extra = []) {
   process.on("SIGTERM", stop);
   return 0;
 }
-if (process.argv[1] && import.meta.url.endsWith(path19.basename(process.argv[1]))) {
+if (process.argv[1] && import.meta.url.endsWith(path24.basename(process.argv[1]))) {
   main(process.argv.slice(2)).then((code) => {
     process.exitCode = code;
   }).catch((err) => {
@@ -8768,8 +9573,10 @@ export {
   FOLLOW_INTERVAL_MS,
   IDLE_EXIT_TICKS,
   SECONDARY_IDLE_MS,
+  consoleStartArgs,
   fencedSink,
   folderOfShown,
+  harnessesFor,
   main,
   parseArgs
 };
